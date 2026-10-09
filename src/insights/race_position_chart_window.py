@@ -534,11 +534,14 @@ class RacePositionChartWindow(PitWallWindow):
         if lap_int <= 0:
             return True
         timing_entry = self._cached_timing_entry_by_code_lap_all.get((code, lap_int))
-        if timing_entry is not None:
-            return self._is_timing_entry_visible(timing_entry)
+        timing_visible_at_s = self._timing_entry_completion_visibility_time_s(timing_entry)
+        if timing_visible_at_s is not None and isinstance(self._current_time_s, (int, float)):
+            return self._current_time_s >= timing_visible_at_s
         visible_at_s = pos_entry.get("visible_at_s")
         if isinstance(visible_at_s, (int, float)) and isinstance(self._current_time_s, (int, float)):
             return self._current_time_s >= float(visible_at_s)
+        if timing_entry is not None:
+            return self._is_timing_entry_visible(timing_entry)
         return False
 
     def _visible_entry_signature(self):
