@@ -73,6 +73,7 @@ class F1RaceReplayWindow(arcade.Window):
         # This avoids playback-speed-dependent sampling errors when insight
         # windows try to derive lap times from the streamed frames.
         self._precomputed_lap_times = self._compute_lap_times(frames, session)
+        self._precomputed_lap_positions = self._compute_lap_positions(frames, session)
         self._precomputed_status_laps = self._compute_status_laps(frames, track_statuses)
         self.visible_hud = visible_hud # If it displays HUD or not (leaderboard, controls, weather, etc)
         self.session = session
@@ -387,6 +388,7 @@ class F1RaceReplayWindow(arcade.Window):
             if getattr(self, '_track_geometry_payload', None) is not None:
                 payload["track_geometry"] = self._track_geometry_payload
             payload["lap_times"] = self._precomputed_lap_times
+            payload["lap_positions"] = self._precomputed_lap_positions
             payload["status_laps"] = self._precomputed_status_laps
 
         self.telemetry_stream.broadcast(payload)
@@ -1146,6 +1148,141 @@ class F1RaceReplayWindow(arcade.Window):
                     and not entry.get("is_outlier")
                 ):
                     clean_history.append(time_s)
+
+        return result
+
+    @staticmethod
+    def _compute_lap_positions(frames, session=None):
+        """
+        Build lap-chart classification positions.
+        Returns {code: [{lap, position}, ...]} where lap 0 is the starting grid
+        if it can be derived.
+        """
+        result = {}
+        lap_completion_times = {}
+        if session is not None:
+            try:
+                import pandas as pd
+
+                # Seed lap 0 from the official grid when available.
+                if hasattr(session, "results") and session.results is not None:
+                    for _, row in session.results.iterrows():
+                        code = row.get("Abbreviation")
+                        grid_pos = row.get("GridPosition")
+                        if not code or pd.isna(grid_pos):
+                            continue
+                        grid_pos_int = int(grid_pos)
+                        if grid_pos_int > 0:
+                            result.setdefault(code, []).append({
+                                "lap": 0,
+                                "position": grid_pos_int,
+                                "visible_at_s": 0.0,
+                            })
+
+                if hasattr(session, "laps"):
+                    for _, row in session.laps.iterrows():
+                        code = row.get("Driver")
+                        lap_num = row.get("LapNumber")
+                        pos = row.get("Position")
+                        if not code or pd.isna(lap_num) or pd.isna(pos):
+                            continue
+                        pos_int = int(pos)
+                        if pos_int <= 0:
+                            continue
+                        result.setdefault(code, []).append({
+                            "lap": int(lap_num),
+                            "position": pos_int,
+                        })
+
+                for code in list(result.keys()):
+                    dedup = {}
+                    for entry in result[code]:
+                        lap_int = int(entry["lap"])
+                        dedup[lap_int] = {
+                            "lap": lap_int,
+                            "position": int(entry["position"]),
+                            **(
+                                {"visible_at_s": float(entry["visible_at_s"])}
+                                if isinstance(entry.get("visible_at_s"), (int, float))
+                                else {}
+                            ),
+                        }
+                    result[code] = [
+                        dedup[lap]
+                        for lap in sorted(dedup.keys())
+                    ]
+            except Exception as e:
+                print(f"Error parsing official lap positions: {e}")
+
+        # Fallback: seed lap 0 from the earliest frame's classification.
+        if frames:
+            first_drivers = frames[0].get("drivers", {})
+            for code, drv in first_drivers.items():
+                pos = drv.get("position")
+                if pos is None:
+                    continue
+                result.setdefault(code, []).append({
+                    "lap": 0,
+                    "position": int(pos),
+                    "visible_at_s": 0.0,
+                })
+
+        # Fallback: keep the latest seen classification for each lap so the
+        # stored value better approximates end-of-lap position rather than the
+        # driver's position at the first frame of that lap.
+        last_seen_by_lap = {}
+        previous_lap_by_code = {}
+        for frame in frames:
+            frame_t = float(frame.get("t", 0.0))
+            for code, drv in frame.get("drivers", {}).items():
+                lap = drv.get("lap")
+                pos = drv.get("position")
+                if lap is None or pos is None:
+                    continue
+                lap_int = int(lap)
+                if lap_int < 0:
+                    continue
+                per_driver = last_seen_by_lap.setdefault(code, {})
+                per_driver[lap_int] = int(pos)
+                prev_lap_int = previous_lap_by_code.get(code)
+                if prev_lap_int is not None and lap_int > prev_lap_int:
+                    completion_map = lap_completion_times.setdefault(code, {})
+                    for completed_lap in range(prev_lap_int, lap_int):
+                        if completed_lap > 0 and completed_lap not in completion_map:
+                            completion_map[completed_lap] = frame_t
+                previous_lap_by_code[code] = lap_int
+
+        for code, lap_map in last_seen_by_lap.items():
+            seeded_grid = {}
+            for entry in result.get(code, []):
+                lap_int = int(entry["lap"])
+                seeded_entry = {
+                    "lap": lap_int,
+                    "position": int(entry["position"]),
+                }
+                visible_at_s = entry.get("visible_at_s")
+                if isinstance(visible_at_s, (int, float)):
+                    seeded_entry["visible_at_s"] = float(visible_at_s)
+                elif lap_int > 0:
+                    completion_time = lap_completion_times.get(code, {}).get(lap_int)
+                    if isinstance(completion_time, (int, float)):
+                        seeded_entry["visible_at_s"] = float(completion_time)
+                seeded_grid[lap_int] = seeded_entry
+            for lap_int, pos_int in lap_map.items():
+                if lap_int in seeded_grid:
+                    continue
+                entry = {
+                    "lap": lap_int,
+                    "position": pos_int,
+                }
+                completion_time = lap_completion_times.get(code, {}).get(lap_int)
+                if isinstance(completion_time, (int, float)):
+                    entry["visible_at_s"] = float(completion_time)
+                seeded_grid[lap_int] = entry
+            result[code] = [
+                seeded_grid[lap_int]
+                for lap_int in sorted(seeded_grid.keys())
+            ]
 
         return result
 

@@ -12,7 +12,7 @@ from PySide6.QtCore import QThread, Signal
 # separate "slow" message instead of repeating them in every per-frame message, and
 # the client merges the cached values back into each emitted dict.
 SLOW_KEYS = (
-  "lap_times", "status_laps", "track_geometry", "driver_colors",
+  "lap_times", "lap_positions", "status_laps", "track_geometry", "driver_colors",
   "circuit_length_m", "has_rc_data", "race_control_events",
 )
 _SLOW_PREFIX = b'{"slow_only": true'
