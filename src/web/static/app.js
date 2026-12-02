@@ -253,8 +253,10 @@ class PitWall3DApp {
         const status = await res.json();
         this._updateAuthUi(status.auth);
 
-        const years = status.years || [2025, 2024, 2023, 2022];
-        const preferredYear = years.includes(2024) ? 2024 : years[0];
+        // Default to the season the server reports, not a hard-coded year
+        const currentSeason = status.current_season ?? new Date().getFullYear();
+        const years = status.years?.length ? status.years : [currentSeason];
+        const preferredYear = years.includes(currentSeason) ? currentSeason : years[0];
         this.elYear.innerHTML = years
           .map((y) => `<option value="${y}" ${y === preferredYear ? "selected" : ""}>${y}</option>`)
           .join("");
