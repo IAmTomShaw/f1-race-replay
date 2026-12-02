@@ -16,6 +16,7 @@ from typing import Callable, Optional
 
 import numpy as np
 import pandas as pd
+from fastf1.exceptions import DataNotLoadedError
 from scipy.spatial import cKDTree
 
 from src.f1_data import (
@@ -652,6 +653,35 @@ def _build_fast_vectorized_session(
     )
 
 
+def _ensure_timing_data(session, year: int, round_number: int, session_type: str) -> None:
+    """Raise a readable error when FastF1 loaded no timing data for the session.
+
+    FastF1's Session.load() only logs warnings when data is unavailable (for example a
+    session that has not run yet), and reading session.laps then fails with an
+    unhelpful DataNotLoadedError.
+    """
+    try:
+        has_laps = not session.laps.empty
+    except DataNotLoadedError:
+        has_laps = False
+    if has_laps:
+        return
+
+    event_name = session.event.get("EventName") or f"Round {round_number}"
+    label = f"{year} {event_name} ({'Sprint' if session_type == 'S' else 'Race'})"
+    start_utc = session.date  # FastF1 gives the session start as naive UTC
+    now_utc = pd.Timestamp.now(tz="UTC").tz_localize(None)
+    if start_utc is not None and pd.notna(start_utc) and start_utc > now_utc:
+        raise RuntimeError(
+            f"{label} hasn't taken place yet (starts {start_utc:%d %b %Y %H:%M} UTC). "
+            "Its replay becomes available once F1 publishes the timing data after the session."
+        )
+    raise RuntimeError(
+        f"No timing data is available for {label} yet. F1 may not have published it, "
+        "or the download failed. Try again later."
+    )
+
+
 def build_web_session_payload(
     year: int,
     round_number: int,
@@ -670,6 +700,7 @@ def build_web_session_payload(
     session = load_session(year, round_number, session_type)
     if session is None:
         raise RuntimeError(f"Could not load FastF1 session {year} Round {round_number} ({session_type}).")
+    _ensure_timing_data(session, year, round_number, session_type)
 
     report("Building 3D circuit elevation & DRS zones...", 55)
     fastest_lap = session.laps.pick_fastest()

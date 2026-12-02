@@ -6,15 +6,64 @@ from http.server import ThreadingHTTPServer
 
 import numpy as np
 import pandas as pd
+import pytest
+from fastf1.exceptions import DataNotLoadedError
 
+from src.web import data_builder
 from src.web.data_builder import (
     FLOATS_PER_SLOT,
     TRACK_RESAMPLE_POINTS,
     build_3d_track_geometry,
     build_demo_session_payload,
+    build_web_session_payload,
     pack_frames_binary,
 )
 from src.web.server import ReplayWebState, make_handler
+
+
+class _SessionWithoutTimingData:
+    # Mimics what FastF1's Session.load() leaves behind when no timing data exists:
+    # it only logs warnings, and reading .laps raises DataNotLoadedError.
+
+    def __init__(self, start_utc, laps_loaded=False):
+        self.date = start_utc
+        self.event = {"EventName": "Abu Dhabi Grand Prix"}
+        self._laps_loaded = laps_loaded
+
+    @property
+    def laps(self):
+        if self._laps_loaded:
+            return pd.DataFrame()
+        raise DataNotLoadedError("The data you are trying to access has not been loaded yet.")
+
+
+def _utc_now():
+    return pd.Timestamp.now(tz="UTC").tz_localize(None)
+
+
+def _load_returns(monkeypatch, session):
+    monkeypatch.setattr(data_builder, "enable_cache", lambda: None)
+    monkeypatch.setattr(data_builder, "load_session", lambda *args: session)
+
+
+def test_session_payload_explains_a_session_that_has_not_run_yet(monkeypatch):
+    _load_returns(monkeypatch, _SessionWithoutTimingData(_utc_now() + pd.Timedelta(days=4)))
+
+    with pytest.raises(RuntimeError, match="hasn't taken place yet") as exc:
+        build_web_session_payload(2026, 23, "R")
+
+    assert "2026 Abu Dhabi Grand Prix (Race)" in str(exc.value)
+
+
+@pytest.mark.parametrize("laps_loaded", [False, True], ids=["laps-not-loaded", "laps-empty"])
+def test_session_payload_explains_missing_data_for_a_past_session(monkeypatch, laps_loaded):
+    past_start = _utc_now() - pd.Timedelta(hours=3)
+    _load_returns(monkeypatch, _SessionWithoutTimingData(past_start, laps_loaded=laps_loaded))
+
+    with pytest.raises(RuntimeError, match="No timing data is available") as exc:
+        build_web_session_payload(2026, 23, "S")
+
+    assert "2026 Abu Dhabi Grand Prix (Sprint)" in str(exc.value)
 
 
 def test_build_3d_track_geometry_extracts_elevation_and_drs():

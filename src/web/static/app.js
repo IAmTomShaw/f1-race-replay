@@ -337,15 +337,19 @@ class PitWall3DApp {
         this.elEvent.innerHTML = `<option value="">No events found</option>`;
         return;
       }
-      this.elEvent.innerHTML = events
-        .map(
-          (ev) =>
-            `<option value="${ev.round_number}" data-type="${ev.type || ""}">R${ev.round_number} — ${ev.event_name} (${ev.country})</option>`
-        )
-        .join("");
+      const now = Date.now();
+      this.elEvent.innerHTML = events.map((ev) => this._eventOptionHtml(ev, now)).join("");
     } catch (err) {
       this.elEvent.innerHTML = `<option value="">Schedule unavailable</option>`;
     }
+  }
+
+  // A round whose race hasn't started has no timing data yet, so it is shown but can't be picked
+  _eventOptionHtml(ev, now) {
+    const raceStart = Date.parse(ev.session_dates?.Race ?? ev.date);
+    const isUpcoming = raceStart > now;
+    const label = `R${ev.round_number} — ${ev.event_name} (${ev.country})${isUpcoming ? " · upcoming" : ""}`;
+    return `<option value="${ev.round_number}" data-type="${ev.type || ""}"${isUpcoming ? " disabled" : ""}>${label}</option>`;
   }
 
   async _loadDemo() {
