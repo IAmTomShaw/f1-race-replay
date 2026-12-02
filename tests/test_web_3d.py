@@ -1,0 +1,143 @@
+import gzip
+import http.client
+import json
+import threading
+from http.server import ThreadingHTTPServer
+
+import numpy as np
+import pandas as pd
+
+from src.web.data_builder import (
+    FLOATS_PER_SLOT,
+    TRACK_RESAMPLE_POINTS,
+    build_3d_track_geometry,
+    build_demo_session_payload,
+    pack_frames_binary,
+)
+from src.web.server import ReplayWebState, make_handler
+
+
+def test_build_3d_track_geometry_extracts_elevation_and_drs():
+    angles = np.linspace(0, 2 * np.pi, 200, endpoint=False)
+    # FastF1 coordinates are in decimeters (0.1 m)
+    df = pd.DataFrame({
+        "X": np.cos(angles) * 5000.0,
+        "Y": np.sin(angles) * 4000.0,
+        "Z": 100.0 + 150.0 * np.sin(angles),
+        "DRS": np.where((angles > 0.5) & (angles < 1.3), 12, 0),
+    })
+    corners_df = pd.DataFrame({
+        "X": [5000.0, 0.0],
+        "Y": [0.0, 4000.0],
+        "Number": [1, 2],
+        "Letter": ["", "A"],
+    })
+
+    track, project_xy = build_3d_track_geometry(df, rotation_deg=15.0, corners_df=corners_df)
+
+    assert track["num_points"] == TRACK_RESAMPLE_POINTS
+    assert len(track["x"]) == TRACK_RESAMPLE_POINTS
+    assert len(track["y"]) == TRACK_RESAMPLE_POINTS
+    assert len(track["z"]) == TRACK_RESAMPLE_POINTS
+    assert track["bounds"]["elevation_delta_m"] > 20.0
+    assert len(track["drs_zones"]) == 1
+    assert [c["label"] for c in track["corners"]] == ["1", "2A"]
+
+    px, py, pz = project_xy(np.array([5000.0, np.nan]), np.array([0.0, np.nan]))
+    assert np.isfinite(px[0]) and np.isfinite(py[0]) and np.isfinite(pz[0])
+    assert np.isnan(px[1]) and np.isnan(py[1]) and np.isnan(pz[1])
+
+
+def test_pack_frames_binary_layout_and_values():
+    angles = np.linspace(0, 2 * np.pi, 120, endpoint=False)
+    df = pd.DataFrame({
+        "X": np.cos(angles) * 3000.0,
+        "Y": np.sin(angles) * 3000.0,
+        "Z": np.zeros_like(angles),
+        "DRS": np.zeros_like(angles),
+    })
+    _, project_xy = build_3d_track_geometry(df)
+
+    frames = [
+        {
+            "t": 12.5,
+            "lap": 3,
+            "safety_car": {"x": 3000.0, "y": 0.0, "phase": "on_track", "alpha": 1.0},
+            "drivers": {
+                "VER": {
+                    "x": 3000.0,
+                    "y": 0.0,
+                    "speed": 312.5,
+                    "throttle": 99.0,
+                    "brake": 0.0,
+                    "lap": 3,
+                    "position": 1,
+                    "gear": 8,
+                    "tyre": 0,
+                    "tyre_life": 11,
+                    "drs": 12,
+                    "in_pit": False,
+                }
+            },
+        }
+    ]
+    statuses = [{"status": "4", "start_time": 10.0, "end_time": 50.0}]
+
+    raw, count, eff_fps = pack_frames_binary(frames, ["VER", "NOR"], statuses, project_xy, stride=1)
+    assert count == 1
+    assert eff_fps == 25.0
+
+    arr = np.frombuffer(raw, dtype="<f4")
+    # 1 header slot + 2 driver slots = 3 * 8 = 24 floats
+    assert len(arr) == 3 * FLOATS_PER_SLOT
+    assert np.isclose(arr[0], 12.5)
+    assert np.isclose(arr[1], 3.0)
+    assert np.isfinite(arr[2])  # SC worldX
+    assert np.isclose(arr[7], 4.0)  # SC status code
+
+    ver_slot = arr[FLOATS_PER_SLOT : 2 * FLOATS_PER_SLOT]
+    nor_slot = arr[2 * FLOATS_PER_SLOT : 3 * FLOATS_PER_SLOT]
+    assert np.isfinite(ver_slot[0])
+    assert np.isclose(ver_slot[3], 312.5)
+    assert int(ver_slot[6]) == 3 * 10000 + 1 * 100 + 8
+    assert int(ver_slot[7]) == 11 * 1000 + 0 * 100 + 2 * 10 + 0
+    assert np.isnan(nor_slot[0])  # Absent driver encoded as NaN
+
+
+def test_web_server_serves_demo_and_threejs_assets():
+    state = ReplayWebState()
+    meta, demo_bin = build_demo_session_payload()
+    expected_bytes = (
+        meta["buffer_format"]["num_frames"]
+        * meta["buffer_format"]["slots_per_frame"]
+        * meta["buffer_format"]["floats_per_slot"]
+        * 4
+    )
+    assert len(demo_bin) == expected_bytes
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(state))
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.request("GET", "/api/demo/meta.json", headers={"Accept-Encoding": "gzip"})
+        resp = conn.getresponse()
+        assert resp.status == 200
+        raw = resp.read()
+        if resp.getheader("Content-Encoding") == "gzip":
+            raw = gzip.decompress(raw)
+        parsed = json.loads(raw.decode("utf-8"))
+        assert parsed["session_key"] == "demo"
+        assert len(parsed["drivers"]) == 20
+
+        conn.request("GET", "/static/vendor/three/three.module.js")
+        resp2 = conn.getresponse()
+        assert resp2.status == 200
+        assert "javascript" in (resp2.getheader("Content-Type") or "")
+        resp2.read()
+        conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()

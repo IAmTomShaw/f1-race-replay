@@ -211,6 +211,17 @@ if __name__ == "__main__":
     cli_load()
     sys.exit(0)
 
+  if "--web" in sys.argv:
+    from src.web.server import run_web_server
+    web_port = 8765
+    if "--port" in sys.argv:
+      p_idx = sys.argv.index("--port") + 1
+      if p_idx < len(sys.argv):
+        web_port = int(sys.argv[p_idx])
+    open_browser = "--no-browser" not in sys.argv
+    run_web_server(port=web_port, open_browser=open_browser)
+    sys.exit(0)
+
   if "--year" in sys.argv:
     year_index = sys.argv.index("--year") + 1
     year = int(sys.argv[year_index])

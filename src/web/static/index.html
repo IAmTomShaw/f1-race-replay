@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>F1 3D Race Replay — Pit Wall (Three.js)</title>
+  <link rel="stylesheet" href="/static/styles.css?v=2" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/static/vendor/three/three.module.js",
+        "three/addons/": "/static/vendor/three/addons/"
+      }
+    }
+  </script>
+  <link rel="modulepreload" href="/static/app.js?v=2" />
+  <link rel="modulepreload" href="/static/scene3d.js?v=2" />
+  <link rel="modulepreload" href="/static/vendor/three/three.module.js" />
+  <link rel="modulepreload" href="/static/vendor/three/three.core.js" />
+  <link rel="modulepreload" href="/static/vendor/three/addons/controls/OrbitControls.js" />
+  <link rel="modulepreload" href="/static/vendor/three/addons/renderers/CSS2DRenderer.js" />
+</head>
+<body>
+  <!-- 3D WebGL + CSS2D Viewport -->
+  <div id="viewport"></div>
+
+  <!-- Top Pit Wall Header & Session Selector -->
+  <header id="topbar" class="glass-panel">
+    <div class="brand-group">
+      <span class="f1-accent-bar"></span>
+      <div>
+        <div class="brand-title">F1 3D RACE REPLAY</div>
+        <div id="session-subtitle" class="brand-sub">Initializing 3D Pit Wall...</div>
+      </div>
+    </div>
+
+    <div class="selector-bar">
+      <label class="field">
+        <span>Year</span>
+        <select id="year-select"></select>
+      </label>
+      <label class="field field-wide">
+        <span>Grand Prix</span>
+        <select id="event-select">
+          <option value="">Loading schedule...</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Session</span>
+        <select id="session-select">
+          <option value="R">Race</option>
+          <option value="S">Sprint</option>
+        </select>
+      </label>
+      <button id="load-session-btn" class="btn btn-primary" title="Load real FastF1 3D telemetry">
+        Load 3D Replay
+      </button>
+      <button id="demo-btn" class="btn btn-ghost" title="Switch to instant 3D showcase circuit">
+        Demo Track
+      </button>
+    </div>
+
+    <div class="status-cluster">
+      <div id="flag-pill" class="flag-pill flag-green">GREEN FLAG</div>
+      <div class="race-clock-box">
+        <div id="lap-counter" class="lap-text">LAP 1 / 1</div>
+        <div id="race-clock" class="clock-text">00:00:00</div>
+      </div>
+      <button id="auth-btn" class="btn btn-auth" title="F1TV / FastF1 Authentication Status">
+        F1TV
+      </button>
+    </div>
+  </header>
+
+  <!-- Left HUD Column: Camera / Scene Controls + Weather + Race Control -->
+  <aside id="left-hud">
+    <section class="glass-panel compact-card">
+      <div class="card-header">3D CAMERA &amp; VIEW</div>
+      <div class="cam-grid" id="camera-buttons">
+        <button data-cam="orbit" class="pill-btn active" title="Free 3D Orbit (Mouse drag / wheel)">Orbit 3D</button>
+        <button data-cam="chase" class="pill-btn" title="3rd-person Chase Cam behind selected driver">Chase</button>
+        <button data-cam="onboard" class="pill-btn" title="Halo / T-Cam Onboard POV">Onboard</button>
+        <button data-cam="heli" class="pill-btn" title="Broadcast Helicopter Camera">Heli TV</button>
+        <button data-cam="top" class="pill-btn" title="Overhead Pit Wall Map">Top Map</button>
+      </div>
+
+      <div class="slider-row">
+        <label for="elev-scale">Elevation <span id="elev-val">2.0x</span></label>
+        <input id="elev-scale" type="range" min="1" max="5" step="0.5" value="2.0" />
+      </div>
+      <div class="slider-row">
+        <label for="car-scale">Car Scale <span id="car-scale-val">2.2x</span></label>
+        <input id="car-scale" type="range" min="1" max="4.5" step="0.2" value="2.2" />
+      </div>
+
+      <div class="toggle-row">
+        <button id="toggle-tags" class="chip-btn active" title="Shortcut: L">Driver Tags</button>
+        <button id="toggle-drs" class="chip-btn active" title="Shortcut: D">DRS Zones</button>
+        <button id="toggle-corners" class="chip-btn active" title="Toggle corner numbers">Turns</button>
+        <button id="toggle-trail" class="chip-btn active" title="Motion wake trail behind selected car">Trail</button>
+      </div>
+    </section>
+
+    <section class="glass-panel compact-card" id="weather-card">
+      <div class="card-header">TRACK CONDITIONS</div>
+      <div class="weather-grid">
+        <div><span class="w-lbl">Track</span><strong id="w-track">--°C</strong></div>
+        <div><span class="w-lbl">Air</span><strong id="w-air">--°C</strong></div>
+        <div><span class="w-lbl">Humidity</span><strong id="w-hum">--%</strong></div>
+        <div><span class="w-lbl">Wind</span><strong id="w-wind">--</strong></div>
+        <div><span class="w-lbl">Surface</span><strong id="w-rain">DRY</strong></div>
+        <div><span class="w-lbl">Elev Δ</span><strong id="w-elev">--m</strong></div>
+      </div>
+    </section>
+
+    <section class="glass-panel compact-card" id="rc-card">
+      <div class="card-header">RACE CONTROL FEED</div>
+      <div id="rc-feed" class="rc-feed">
+        <div class="rc-empty">Waiting for race control messages...</div>
+      </div>
+    </section>
+  </aside>
+
+  <!-- Bottom-Left Selected Driver Telemetry Pod -->
+  <section id="telemetry-pod" class="glass-panel">
+    <div class="pod-top">
+      <div class="pod-driver-id">
+        <span id="pod-color-bar" class="team-bar"></span>
+        <div>
+          <div class="pod-code-row">
+            <span id="pod-pos" class="pod-pos">P1</span>
+            <span id="pod-code" class="pod-code">VER</span>
+            <span id="pod-drs" class="drs-badge">DRS</span>
+          </div>
+          <div id="pod-name" class="pod-name">Select a car or driver</div>
+        </div>
+      </div>
+      <div class="pod-tyre-box">
+        <span id="pod-tyre-dot" class="tyre-pill tyre-0">S</span>
+        <span id="pod-tyre-life" class="pod-stint">0L</span>
+      </div>
+    </div>
+
+    <div class="pod-gauges">
+      <div class="speed-readout">
+        <div id="pod-speed" class="speed-num">0</div>
+        <div class="speed-unit">KM/H</div>
+      </div>
+      <div class="gear-readout">
+        <div class="gear-lbl">GEAR</div>
+        <div id="pod-gear" class="gear-num">N</div>
+      </div>
+      <div class="pedals-box">
+        <div class="pedal-bar-wrap">
+          <span>THR</span>
+          <div class="bar-track"><div id="bar-thr" class="bar-fill bar-thr"></div></div>
+          <em id="val-thr">0%</em>
+        </div>
+        <div class="pedal-bar-wrap">
+          <span>BRK</span>
+          <div class="bar-track"><div id="bar-brk" class="bar-fill bar-brk"></div></div>
+          <em id="val-brk">0%</em>
+        </div>
+      </div>
+    </div>
+
+    <canvas id="telemetry-spark" width="320" height="72"></canvas>
+  </section>
+
+  <!-- Right Panel: Live 20-Car Timing Tower -->
+  <aside id="leaderboard-panel" class="glass-panel">
+    <div class="lb-header">
+      <span>TIMING TOWER</span>
+      <span class="lb-hint">Click driver to follow</span>
+    </div>
+    <div id="leaderboard-list" class="lb-list"></div>
+  </aside>
+
+  <!-- Bottom Timeline Scrubber & Transport Controls -->
+  <footer id="transport-bar" class="glass-panel">
+    <div class="transport-controls">
+      <button id="btn-restart" class="icon-btn" title="Restart (R)">⏮</button>
+      <button id="btn-back" class="icon-btn" title="Back 5s (←)">⏪</button>
+      <button id="btn-play" class="play-btn" title="Play / Pause (Space)">⏸</button>
+      <button id="btn-fwd" class="icon-btn" title="Forward 5s (→)">⏩</button>
+      <div class="speed-pills" id="speed-buttons">
+        <button data-spd="0.5" class="spd-btn">0.5x</button>
+        <button data-spd="1" class="spd-btn active">1x</button>
+        <button data-spd="2" class="spd-btn">2x</button>
+        <button data-spd="4" class="spd-btn">4x</button>
+        <button data-spd="8" class="spd-btn">8x</button>
+        <button data-spd="16" class="spd-btn">16x</button>
+        <button data-spd="32" class="spd-btn">32x</button>
+      </div>
+    </div>
+
+    <div class="timeline-wrap">
+      <div id="timeline-markers" class="timeline-markers"></div>
+      <input id="timeline-slider" type="range" min="0" max="1000" step="1" value="0" />
+    </div>
+  </footer>
+
+  <!-- Loading Overlay for FastF1 Telemetry Extraction -->
+  <div id="loading-overlay" class="modal-backdrop hidden">
+    <div class="modal-card glass-panel">
+      <div class="spinner"></div>
+      <h3 id="loading-title">Loading FastF1 3D Telemetry...</h3>
+      <p id="loading-stage" class="modal-sub">Downloading &amp; resampling 20-driver GPS + car telemetry...</p>
+      <div class="progress-outer">
+        <div id="loading-bar" class="progress-inner" style="width: 8%"></div>
+      </div>
+      <p class="modal-note">First load of an uncached Grand Prix takes ~20–60s; cached runs open in seconds.</p>
+    </div>
+  </div>
+
+  <!-- F1TV Sign-in Modal -->
+  <div id="auth-modal" class="modal-backdrop hidden">
+    <div class="modal-card glass-panel">
+      <h3>F1TV / FastF1 Sign-In</h3>
+      <p id="auth-status-text" class="modal-sub"></p>
+      <form id="auth-form">
+        <input id="auth-email" type="email" placeholder="F1 Account Email" autocomplete="username" required />
+        <input id="auth-pass" type="password" placeholder="Password (never stored on disk)" autocomplete="current-password" required />
+        <div id="auth-error" class="error-text"></div>
+        <div class="modal-actions">
+          <button type="button" id="auth-close-btn" class="btn btn-ghost">Close</button>
+          <button type="submit" id="auth-submit-btn" class="btn btn-primary">Sign In</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script type="module" src="/static/app.js?v=2"></script>
+</body>
+</html>
