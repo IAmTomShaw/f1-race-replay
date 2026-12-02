@@ -867,3 +867,17 @@ html, body {
   font-size: 12px;
   min-height: 16px;
 }
+
+/* Shown over the viewport when the 3D view cannot run (see viewport-fallback.js) */
+.viewport-notice {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  max-width: 460px;
+  padding: 18px 22px;
+  border-left: 3px solid var(--accent-amber);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-main);
+}

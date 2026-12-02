@@ -1,4 +1,10 @@
 import { F1Scene3D } from "/static/scene3d.js?v=2";
+import {
+  NullScene3D,
+  WEBGL_UNAVAILABLE_MESSAGE,
+  showViewportNotice,
+  watchContextLoss,
+} from "/static/viewport-fallback.js?v=2";
 
 const TYRE_LETTERS = { 0: "S", 1: "M", 2: "H", 3: "I", 4: "W" };
 
@@ -29,13 +35,24 @@ class PitWall3DApp {
     this.lastUiUpdate = 0;
     this.isScrubbing = false;
 
-    this.scene3d = new F1Scene3D(document.getElementById("viewport"), (idx) => {
-      this.selectDriver(idx);
-    });
+    this.scene3d = this._createScene(document.getElementById("viewport"));
 
     this._cacheDom();
     this._bindEvents();
     this._init();
+  }
+
+  // A 3D failure (no WebGL) must not take the controls, calendar and timing down with it
+  _createScene(container) {
+    try {
+      const scene = new F1Scene3D(container, (idx) => this.selectDriver(idx));
+      watchContextLoss(scene.renderer.domElement, container);
+      return scene;
+    } catch (err) {
+      console.error("3D view unavailable:", err);
+      showViewportNotice(container, WEBGL_UNAVAILABLE_MESSAGE);
+      return new NullScene3D();
+    }
   }
 
   _cacheDom() {
