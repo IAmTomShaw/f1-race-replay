@@ -1,14 +1,17 @@
-import { F1Scene3D } from "/static/scene3d.js?v=3";
+import { F1Scene3D } from "/static/scene3d.js?v=4";
 import {
   NullScene3D,
   WEBGL_UNAVAILABLE_MESSAGE,
   showViewportNotice,
   watchContextLoss,
-} from "/static/viewport-fallback.js?v=3";
+} from "/static/viewport-fallback.js?v=4";
 import { WeatherHud } from "/static/weather-hud.js";
 import { conditionAt } from "/static/weather-model.js";
+import { carTelemetryAt } from "/static/frame-telemetry.js";
+import { DEFAULT_VOLUME, RaceAudio } from "/static/race-audio.js";
 
 const TYRE_LETTERS = { 0: "S", 1: "M", 2: "H", 3: "I", 4: "W" };
+const SOUND_OFF_HINT = "Each camera view has its own sound";
 
 function formatRaceClock(seconds) {
   const s = Math.max(0, Math.floor(seconds || 0));
@@ -68,6 +71,13 @@ class PitWall3DApp {
 
     // Weather
     this.weatherHud = new WeatherHud(document.getElementById("weather-card"));
+
+    // Sound
+    this.raceAudio = new RaceAudio();
+    this.elSoundBtn = document.getElementById("toggle-sound");
+    this.elSoundVolume = document.getElementById("sound-volume");
+    this.elSoundScene = document.getElementById("sound-scene");
+    this.elSoundVolume.value = String(DEFAULT_VOLUME);
     this.elWElev = document.getElementById("w-elev");
 
     // Telemetry Pod
@@ -144,6 +154,13 @@ class PitWall3DApp {
     this._bindToggle("toggle-crowds", (on) => this.scene3d.setShowCrowds(on));
     this._bindToggle("toggle-weather", (on) => this.scene3d.setShowWeather(on));
 
+    // Sound: off until clicked (browsers only start audio after a click)
+    this.elSoundBtn.addEventListener("click", () => this._toggleSound());
+    this.elSoundVolume.addEventListener("input", () => {
+      this.raceAudio.setVolume(parseFloat(this.elSoundVolume.value));
+    });
+    document.addEventListener("visibilitychange", () => this.raceAudio.setPageHidden(document.hidden));
+
     // Transport buttons
     this.elBtnPlay.addEventListener("click", () => this.togglePlay());
     document.getElementById("btn-restart").addEventListener("click", () => {
@@ -200,6 +217,8 @@ class PitWall3DApp {
         document.getElementById("toggle-drs").click();
       } else if (e.key === "l" || e.key === "L") {
         document.getElementById("toggle-tags").click();
+      } else if (e.key === "m" || e.key === "M") {
+        this.elSoundBtn.click();
       } else if (e.key === "c" || e.key === "C") {
         const modes = ["orbit", "chase", "onboard", "heli", "top"];
         const next = modes[(modes.indexOf(this.scene3d.cameraMode) + 1) % modes.length];
@@ -507,14 +526,67 @@ class PitWall3DApp {
         fmt.floats_per_slot,
         dt
       );
+      this.raceAudio.update(() => this._audioSnapshot(), {
+        isPlaying: this.isPlaying && !this.isScrubbing,
+        speed: this.playbackSpeed,
+      });
 
       if (now - this.lastUiUpdate > 85) {
         this.lastUiUpdate = now;
         this._refreshHud(false);
+        this._refreshSoundLabel();
       }
     }
 
     requestAnimationFrame((t) => this._tick(t));
+  }
+
+  async _toggleSound() {
+    const on = !this.raceAudio.enabled;
+    try {
+      await this.raceAudio.setEnabled(on);
+    } catch (err) {
+      console.error("Sound unavailable:", err);
+      this.elSoundScene.textContent = `Sound unavailable: ${err.message || err}`;
+      return;
+    }
+    this.elSoundBtn.classList.toggle("active", on);
+    this.elSoundBtn.setAttribute("aria-pressed", String(on));
+    this.elSoundBtn.textContent = on ? "Sound on" : "Sound off";
+    this._refreshSoundLabel();
+  }
+
+  _refreshSoundLabel() {
+    const { enabled, label } = this.raceAudio;
+    const text = enabled ? `Listening: ${label ?? "starting…"}` : SOUND_OFF_HINT;
+    if (this.elSoundScene.textContent !== text) this.elSoundScene.textContent = text;
+  }
+
+  // Everything the sound mix needs for this frame: telemetry from the replay buffer and,
+  // when the 3D view is running, positions from the scene
+  _audioSnapshot() {
+    const fmt = this.meta.buffer_format;
+    const telemetry = carTelemetryAt(this.floats, this.frameIndex, fmt.slots_per_frame, fmt.floats_per_slot);
+    const view = this.scene3d.audioView();
+    return {
+      mode: this.scene3d.cameraMode,
+      selected: this.selectedDriverIdx,
+      camera: view?.camera ?? null,
+      right: view?.right ?? null,
+      focus: view?.focus ?? null,
+      cars: telemetry.map((t) => {
+        const car = view?.cars[t.id];
+        return {
+          ...t,
+          present: t.present && (!view || Boolean(car?.visible)),
+          pos: car?.pos ?? null,
+          forward: car?.forward ?? null,
+        };
+      }),
+      safetyCar: view?.safetyCar ?? null,
+      stands: view?.stands ?? [],
+      rain: view?.rain ?? 0,
+    };
   }
 
   _refreshHud(force) {

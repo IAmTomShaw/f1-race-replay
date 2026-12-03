@@ -1015,3 +1015,30 @@ html, body {
     transition: none !important;
   }
 }
+
+/* Sound controls in the camera card */
+.sound-row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.sound-btn {
+  min-width: 84px;
+  font-size: 10px;
+  padding: 4px 6px;
+}
+
+.sound-row input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent-cyan);
+  cursor: pointer;
+}
+
+.sound-scene {
+  margin-top: 4px;
+  font-size: 10px;
+  color: var(--text-muted);
+}

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>F1 3D Race Replay — Pit Wall (Three.js)</title>
-  <link rel="stylesheet" href="/static/styles.css?v=4" />
+  <link rel="stylesheet" href="/static/styles.css?v=5" />
   <script type="importmap">
     {
       "imports": {
@@ -13,8 +13,8 @@
       }
     }
   </script>
-  <link rel="modulepreload" href="/static/app.js?v=5" />
-  <link rel="modulepreload" href="/static/scene3d.js?v=3" />
+  <link rel="modulepreload" href="/static/app.js?v=6" />
+  <link rel="modulepreload" href="/static/scene3d.js?v=4" />
   <link rel="modulepreload" href="/static/vendor/three/three.module.js" />
   <link rel="modulepreload" href="/static/vendor/three/three.core.js" />
   <link rel="modulepreload" href="/static/vendor/three/addons/controls/OrbitControls.js" />
@@ -101,6 +101,12 @@
         <button id="toggle-crowds" class="chip-btn active" title="Grandstands, fans and flags">Crowds</button>
         <button id="toggle-weather" class="chip-btn active" title="Rain, clouds and weather lighting in 3D">Weather</button>
       </div>
+
+      <div class="sound-row">
+        <button id="toggle-sound" class="chip-btn sound-btn" aria-pressed="false" title="Engine and trackside sound (M)">Sound off</button>
+        <input id="sound-volume" type="range" min="0" max="1" step="0.05" aria-label="Sound volume" />
+      </div>
+      <p class="sound-scene" id="sound-scene" aria-live="polite">Each camera view has its own sound</p>
     </section>
 
     <section class="glass-panel compact-card" id="weather-card" aria-labelledby="weather-heading">
@@ -243,6 +249,6 @@
     </div>
   </div>
 
-  <script type="module" src="/static/app.js?v=5"></script>
+  <script type="module" src="/static/app.js?v=6"></script>
 </body>
 </html>

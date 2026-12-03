@@ -347,6 +347,9 @@ export class F1Scene3D {
     this.weatherFx = new WeatherFX(this.scene, { sunLight: this.sunLight, hemiLight: this.hemiLight });
     this.trackside = new Trackside(this.scene);
     this.roadMat = null;
+    this._scForward = new THREE.Vector3(0, 0, 1);
+    this._scSpeedKph = 0;
+    this._audioRight = new THREE.Vector3(1, 0, 0);
 
     // Trail ribbon behind selected driver
     this.trailPositions = new Float32Array(90 * 3);
@@ -885,6 +888,11 @@ export class F1Scene3D {
       this.scMesh.visible = true;
       this.scMesh.scale.setScalar(this.carScale);
       this.scMesh.position.set(scX, scY + 0.08, scZ);
+      const scFrameDt = floats[h1] - floats[h0];
+      if (scFrameDt > 0 && Number.isFinite(floats[h1 + 2])) {
+        const scStep = Math.hypot(floats[h1 + 2] - scX0, floats[h1 + 4] - floats[h0 + 4]);
+        this._scSpeedKph = (scStep / scFrameDt) * 3.6;
+      }
 
       const hLook = fLook * frameStride;
       if (Number.isFinite(floats[hLook + 2])) {
@@ -899,6 +907,7 @@ export class F1Scene3D {
           this._up.crossVectors(this._fwd, this._right).normalize();
           this._basisMat.makeBasis(this._right, this._up, this._fwd);
           this.scMesh.quaternion.setFromRotationMatrix(this._basisMat);
+          this._scForward.copy(this._fwd);
         }
       }
       // Flash amber lightbar
@@ -1022,13 +1031,33 @@ export class F1Scene3D {
       this.controls.update();
     }
 
-    const focus = !this.controls.enabled && sel && sel.visible ? sel.pos : this.controls.target;
-    this.weatherFx.update(dtWall, this.camera, focus);
+    this.weatherFx.update(dtWall, this.camera, this._focusPoint());
     this.trackside.update(dtWall, this.weatherFx.wind, this.camera.position);
     this._applyTrackWetness(this.weatherFx.wetness);
 
     this.renderer.render(this.scene, this.camera);
     this.labelRenderer.render(this.scene, this.camera);
+  }
+
+  // What the camera is looking at: the followed car in the chase views, else the orbit target
+  _focusPoint() {
+    const sel = this.carEntries[this.selectedDriverIdx];
+    return !this.controls.enabled && sel && sel.visible ? sel.pos : this.controls.target;
+  }
+
+  /** Positions the sound mix needs: camera, focus, cars, safety car, grandstands and rain. */
+  audioView() {
+    return {
+      camera: this.camera.position,
+      right: this._audioRight.setFromMatrixColumn(this.camera.matrixWorld, 0),
+      focus: this._focusPoint(),
+      cars: this.carEntries.map((e) => ({ pos: e.pos, forward: e.forward, visible: e.visible })),
+      safetyCar: this.scMesh.visible
+        ? { pos: this.scMesh.position, forward: this._scForward, speedKph: this._scSpeedKph }
+        : null,
+      stands: this.trackside.group.visible ? this.trackside.standCentres : [],
+      rain: this.weatherFx.current.rainAmount,
+    };
   }
 
   // Wet asphalt is darker and shinier: lower roughness picks up the sun's highlight
