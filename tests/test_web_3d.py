@@ -190,3 +190,25 @@ def test_web_server_serves_demo_and_threejs_assets():
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_running_tyre_codes_reads_cars_on_track_in_a_frame():
+    frames = np.full((2, 3, FLOATS_PER_SLOT), np.nan, dtype=np.float32)
+    # Driver 1 on track on inters (tyre 3, 12 laps old, DRS off, not in pit)
+    frames[1, 1, 0] = 10.0
+    frames[1, 1, 7] = 12 * 1000 + 3 * 100
+    # Driver 2 retired: no position, so not counted
+
+    assert data_builder.running_tyre_codes(frames, 1).tolist() == [3]
+    assert data_builder.running_tyre_codes(frames, 0).tolist() == []
+
+
+def test_demo_payload_cycles_through_weather_conditions():
+    meta, _ = build_demo_session_payload()
+    conditions = [s["condition"] for s in meta["weather_timeline"]]
+
+    assert {c["rain"] for c in conditions} == {"none", "drizzle", "rain"}
+    assert {c["wind"] for c in conditions} >= {"calm", "windy"}
+    assert {c["sky"] for c in conditions} >= {"clear", "partly_cloudy", "cloudy", "overcast"}
+    times = [s["t"] for s in meta["weather_timeline"]]
+    assert times == sorted(times) and times[-1] < meta["session_info"]["duration_s"]

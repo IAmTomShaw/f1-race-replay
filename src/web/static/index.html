@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>F1 3D Race Replay — Pit Wall (Three.js)</title>
-  <link rel="stylesheet" href="/static/styles.css?v=3" />
+  <link rel="stylesheet" href="/static/styles.css?v=4" />
   <script type="importmap">
     {
       "imports": {
@@ -13,8 +13,8 @@
       }
     }
   </script>
-  <link rel="modulepreload" href="/static/app.js?v=4" />
-  <link rel="modulepreload" href="/static/scene3d.js?v=2" />
+  <link rel="modulepreload" href="/static/app.js?v=5" />
+  <link rel="modulepreload" href="/static/scene3d.js?v=3" />
   <link rel="modulepreload" href="/static/vendor/three/three.module.js" />
   <link rel="modulepreload" href="/static/vendor/three/three.core.js" />
   <link rel="modulepreload" href="/static/vendor/three/addons/controls/OrbitControls.js" />
@@ -98,19 +98,32 @@
         <button id="toggle-drs" class="chip-btn active" title="Shortcut: D">DRS Zones</button>
         <button id="toggle-corners" class="chip-btn active" title="Toggle corner numbers">Turns</button>
         <button id="toggle-trail" class="chip-btn active" title="Motion wake trail behind selected car">Trail</button>
+        <button id="toggle-crowds" class="chip-btn active" title="Grandstands, fans and flags">Crowds</button>
+        <button id="toggle-weather" class="chip-btn active" title="Rain, clouds and weather lighting in 3D">Weather</button>
       </div>
     </section>
 
-    <section class="glass-panel compact-card" id="weather-card">
-      <div class="card-header">TRACK CONDITIONS</div>
-      <div class="weather-grid">
-        <div><span class="w-lbl">Track</span><strong id="w-track">--°C</strong></div>
-        <div><span class="w-lbl">Air</span><strong id="w-air">--°C</strong></div>
-        <div><span class="w-lbl">Humidity</span><strong id="w-hum">--%</strong></div>
-        <div><span class="w-lbl">Wind</span><strong id="w-wind">--</strong></div>
-        <div><span class="w-lbl">Surface</span><strong id="w-rain">DRY</strong></div>
-        <div><span class="w-lbl">Elev Δ</span><strong id="w-elev">--m</strong></div>
+    <section class="glass-panel compact-card" id="weather-card" aria-labelledby="weather-heading">
+      <h2 class="card-header" id="weather-heading">TRACK CONDITIONS</h2>
+      <div class="wx-hero">
+        <div class="wx-icon" id="wx-icon" role="img" aria-label="No weather data"></div>
+        <div class="wx-summary" aria-live="polite">
+          <strong class="wx-title" id="wx-title">--</strong>
+          <span class="wx-tags" id="wx-tags"></span>
+          <span class="wx-wind">
+            <svg class="wx-wind-arrow" id="wx-wind-arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+              <path d="M8 1.5 12.5 13 8 10.4 3.5 13Z" />
+            </svg>
+            <span id="w-wind">--</span>
+          </span>
+        </div>
       </div>
+      <dl class="weather-grid">
+        <div><dt class="w-lbl">Track</dt><dd id="w-track">--</dd></div>
+        <div><dt class="w-lbl">Air</dt><dd id="w-air">--</dd></div>
+        <div><dt class="w-lbl">Humidity</dt><dd id="w-hum">--</dd></div>
+        <div><dt class="w-lbl">Elev Δ</dt><dd id="w-elev">--m</dd></div>
+      </dl>
     </section>
 
     <section class="glass-panel compact-card" id="rc-card">
@@ -230,6 +243,6 @@
     </div>
   </div>
 
-  <script type="module" src="/static/app.js?v=4"></script>
+  <script type="module" src="/static/app.js?v=5"></script>
 </body>
 </html>

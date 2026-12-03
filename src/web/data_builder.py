@@ -9,6 +9,7 @@ avoiding 1,100+ per-lap `get_telemetry()` calls and multiprocessing Pool stalls)
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 from datetime import timedelta
@@ -27,6 +28,9 @@ from src.f1_data import (
     load_session,
 )
 from src.lib.tyres import get_tyre_compound_int
+from src.web.weather_conditions import build_weather_timeline, classify_conditions
+
+logger = logging.getLogger(__name__)
 
 FLOATS_PER_SLOT = 8
 TRACK_RESAMPLE_POINTS = 1200
@@ -623,23 +627,15 @@ def _build_fast_vectorized_session(
                 "lap": None,
             })
 
-    # Sample weather every ~4s
-    weather_timeline = []
-    w_df = getattr(session, "weather_data", None)
-    if w_df is not None and not w_df.empty:
-        for _, wrow in w_df.iterrows():
-            wt = float(wrow["Time"].total_seconds()) - global_t_min
-            if wt >= -10.0:
-                rain_v = wrow.get("Rainfall")
-                weather_timeline.append({
-                    "t": round(max(0.0, wt), 1),
-                    "track_temp": float(wrow["TrackTemp"]) if pd.notna(wrow.get("TrackTemp")) else None,
-                    "air_temp": float(wrow["AirTemp"]) if pd.notna(wrow.get("AirTemp")) else None,
-                    "humidity": float(wrow["Humidity"]) if pd.notna(wrow.get("Humidity")) else None,
-                    "wind_speed": float(wrow["WindSpeed"]) if pd.notna(wrow.get("WindSpeed")) else None,
-                    "wind_direction": float(wrow["WindDirection"]) if pd.notna(wrow.get("WindDirection")) else None,
-                    "rain_state": "RAINING" if bool(rain_v) else "DRY",
-                })
+    frame_times = out[:, 0, 0]
+    weather_timeline = build_weather_timeline(
+        getattr(session, "weather_data", None),
+        session_t0_s=global_t_min,
+        local_start=_local_session_start(session),
+        tyres_at=lambda t: running_tyre_codes(
+            out, min(n_frames - 1, int(np.searchsorted(frame_times, t)))
+        ),
+    )
 
     return (
         out.astype("<f4").tobytes(),
@@ -651,6 +647,23 @@ def _build_fast_vectorized_session(
         weather_timeline,
         events,
     )
+
+
+def running_tyre_codes(frames: np.ndarray, frame_idx: int) -> np.ndarray:
+    """Tyre compound codes of the cars on track in one frame of the packed buffer."""
+    driver_slots = frames[frame_idx, 1:, :]
+    on_track = np.isfinite(driver_slots[:, 0])
+    packed = np.rint(driver_slots[on_track, 7]).astype(np.int64)
+    return (packed % 1000) // 100
+
+
+def _local_session_start(session) -> Optional[pd.Timestamp]:
+    """Local wall-clock start of the session, used to tell day from night."""
+    try:
+        return session.event.get_session_date(session.name, utc=False)
+    except (AttributeError, KeyError, ValueError) as exc:
+        logger.warning("No local start time for %s; weather assumes daylight: %s", session, exc)
+        return None
 
 
 def _ensure_timing_data(session, year: int, round_number: int, session_type: str) -> None:
@@ -792,6 +805,44 @@ def build_web_session_payload(
 
     report("Ready!", 100)
     return meta, frames_bin
+
+
+# Scripted demo weather: a sunny start clouds over into drizzle and rain under the
+# safety car, then dries out. Columns: t (s), track C, air C, humidity %, wind m/s,
+# wind direction deg, raining, share of the field on wet-weather tyres.
+_DEMO_WEATHER = (
+    (0.0, 44.0, 26.0, 45.0, 1.2, 215.0, False, 0.0),
+    (35.0, 33.0, 25.0, 52.0, 3.4, 220.0, False, 0.0),
+    (70.0, 29.0, 25.0, 64.0, 4.6, 230.0, False, 0.0),
+    (100.0, 27.0, 24.0, 78.0, 6.2, 240.0, True, 0.0),
+    (130.0, 25.0, 22.0, 88.0, 7.8, 250.0, True, 0.8),
+    (175.0, 24.0, 22.0, 90.0, 6.0, 250.0, True, 0.9),
+    (200.0, 26.0, 23.0, 82.0, 3.6, 240.0, False, 0.9),
+    (220.0, 33.0, 24.0, 70.0, 2.0, 230.0, False, 0.2),
+)
+
+
+def _demo_weather_timeline() -> list[dict]:
+    timeline = []
+    for t, track, air, humidity, wind, wind_dir, raining, wet_share in _DEMO_WEATHER:
+        timeline.append({
+            "t": t,
+            "track_temp": track,
+            "air_temp": air,
+            "humidity": humidity,
+            "wind_speed": wind,
+            "wind_direction": wind_dir,
+            "rain_state": "RAINING" if raining else "DRY",
+            "condition": classify_conditions(
+                rainfall=raining,
+                track_temp=track,
+                air_temp=air,
+                wind_speed=wind,
+                wet_tyre_share=wet_share,
+                is_night=False,
+            ),
+        })
+    return timeline
 
 
 def build_demo_session_payload() -> tuple[dict, bytes]:
@@ -1046,9 +1097,7 @@ def build_demo_session_payload() -> tuple[dict, bytes]:
         "track": track_dict,
         "track_statuses": track_statuses,
         "race_control_messages": rc_messages,
-        "weather_timeline": [
-            {"t": 0.0, "track_temp": 34.2, "air_temp": 23.8, "humidity": 52.0, "wind_speed": 11.4, "wind_direction": 215.0, "rain_state": "DRY"}
-        ],
+        "weather_timeline": _demo_weather_timeline(),
         "events": [
             {"type": "safety_car", "frame": int(sc_start * fps), "end_frame": int(sc_end * fps), "label": "SC", "lap": 3}
         ],

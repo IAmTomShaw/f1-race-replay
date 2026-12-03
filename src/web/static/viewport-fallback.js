@@ -29,6 +29,9 @@ export class NullScene3D {
   setShowDrsZones() {}
   setShowCorners() {}
   setShowTrail() {}
+  setShowCrowds() {}
+  setShowWeather() {}
+  setWeather() {}
   selectDriver() {}
   loadSessionScene() {}
   updateFrame() {}
