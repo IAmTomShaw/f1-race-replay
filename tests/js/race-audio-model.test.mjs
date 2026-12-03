@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  DEFAULT_VOLUME_PERCENT,
   SOUNDSCAPES,
   assignVoices,
   distanceGain,
@@ -10,7 +11,9 @@ import {
   engineRpm,
   firingFrequency,
   mixSoundscape,
+  parseVolume,
   stereoPan,
+  volumeGain,
 } from "../../src/web/static/race-audio-model.js";
 
 const v = (x, y, z) => ({ x, y, z });
@@ -199,4 +202,27 @@ test("the top map is quieter than the trackside mic for the same race moment", (
   const top = mixSoundscape(snapshot({ cars, selected: 9, mode: "top", camera: v(0, 1200, 0.1) }));
 
   assert.ok(loudest(top) < loudest(orbit) * 0.5);
+});
+
+test("the volume bar is silent at 0%, rises steadily and boosts past unity near the top", () => {
+  assert.equal(volumeGain(0), 0);
+  assert.ok(volumeGain(25) < volumeGain(50) && volumeGain(50) < volumeGain(75));
+  assert.ok(volumeGain(DEFAULT_VOLUME_PERCENT) > 1, "the default is louder than the raw mix");
+  assert.ok(volumeGain(100) > volumeGain(DEFAULT_VOLUME_PERCENT));
+});
+
+test("out-of-range or junk volumes are clamped or fall back to the default", () => {
+  assert.equal(volumeGain(150), volumeGain(100));
+  assert.equal(volumeGain(-5), 0);
+  assert.equal(volumeGain(NaN), volumeGain(DEFAULT_VOLUME_PERCENT));
+});
+
+test("a saved volume is used only when it is a number from 0 to 100", () => {
+  assert.equal(parseVolume("65"), 65);
+  assert.equal(parseVolume("0"), 0);
+  assert.equal(parseVolume("42.6"), 43);
+  assert.equal(parseVolume(null), null);
+  assert.equal(parseVolume(""), null);
+  assert.equal(parseVolume("loud"), null);
+  assert.equal(parseVolume("140"), null);
 });

@@ -1016,29 +1016,105 @@ html, body {
   }
 }
 
-/* Sound controls in the camera card */
-.sound-row {
-  display: grid;
-  grid-template-columns: auto 1fr;
+/* "Listening: ..." line under the camera buttons */
+.sound-scene {
+  margin-top: 8px;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+/* Volume control at the right end of the playback bar */
+.volume-control {
+  display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 8px;
+  flex-shrink: 0;
 }
 
 .sound-btn {
-  min-width: 84px;
-  font-size: 10px;
-  padding: 4px 6px;
+  display: grid;
+  place-items: center;
+  padding: 0;
 }
 
-.sound-row input[type="range"] {
-  width: 100%;
-  accent-color: var(--accent-cyan);
+.volume-control.is-on .sound-btn {
+  color: var(--accent-cyan);
+  border-color: rgba(0, 229, 255, 0.55);
+  background: rgba(0, 229, 255, 0.12);
+}
+
+.sound-btn:focus-visible,
+.volume-control input[type="range"]:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 2px;
+}
+
+.vol-icon {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.vol-speaker {
+  fill: currentColor;
+}
+
+.vol-wave,
+.vol-x {
+  display: none;
+}
+
+.volume-control[data-level="off"] .vol-x,
+.volume-control[data-level="low"] .vol-wave-1,
+.volume-control[data-level="high"] .vol-wave {
+  display: inline;
+}
+
+.volume-control input[type="range"] {
+  --fill: 80%;
+  --vol-color: rgba(255, 255, 255, 0.45);
+  width: 120px;
+  height: 6px;
+  appearance: none;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--vol-color) var(--fill), rgba(255, 255, 255, 0.16) var(--fill));
   cursor: pointer;
 }
 
-.sound-scene {
-  margin-top: 4px;
-  font-size: 10px;
+.volume-control.is-on input[type="range"] {
+  --vol-color: var(--accent-cyan);
+}
+
+.volume-control input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid var(--vol-color);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+
+.volume-control input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid var(--vol-color);
+}
+
+.volume-readout {
+  min-width: 34px;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
   color: var(--text-muted);
+}
+
+.volume-control.is-on .volume-readout {
+  color: var(--text-main);
 }

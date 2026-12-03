@@ -50,6 +50,11 @@ const WIND_FULL_KPH = 330;
 const ENGINE_FULL_SPEED = 2;
 const ENGINE_SILENT_SPEED = 8;
 
+// Volume bar (0-100 %): squared so equal steps sound like equal changes, and above
+// unity near the top because the synthesised mix is quiet next to other audio
+export const DEFAULT_VOLUME_PERCENT = 80;
+const MAX_VOLUME_GAIN = 2.5;
+
 const STILL = Object.freeze({ x: 0, y: 0, z: 0 });
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const finiteOr = (v, fallback) => (Number.isFinite(v) ? v : fallback);
@@ -102,6 +107,19 @@ export function stereoPan(source, listener, right) {
   const rightLen = Math.hypot(right.x, right.z);
   if (len < 1e-6 || rightLen < 1e-6) return 0;
   return clamp((dx * right.x + dz * right.z) / (len * rightLen), -1, 1) * PAN_WIDTH;
+}
+
+/** Output gain for a volume bar position in percent. */
+export function volumeGain(percent) {
+  const share = clamp(finiteOr(percent, DEFAULT_VOLUME_PERCENT), 0, 100) / 100;
+  return MAX_VOLUME_GAIN * share * share;
+}
+
+/** A saved volume in percent, or null when it is missing or not a number from 0 to 100. */
+export function parseVolume(raw) {
+  if (raw === null || raw === undefined || String(raw).trim() === "") return null;
+  const percent = Number(raw);
+  return Number.isFinite(percent) && percent >= 0 && percent <= 100 ? Math.round(percent) : null;
 }
 
 /** Engine loudness for the playback state: silent when paused or fast-forwarding. */

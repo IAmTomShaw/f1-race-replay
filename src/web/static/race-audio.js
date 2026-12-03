@@ -3,7 +3,13 @@
 // and wind, rain, crowd and helicopter rotor are filtered noise. race-audio-model.js
 // decides the mix for the current camera view; this module only voices it.
 
-import { assignVoices, engineBusLevel, mixSoundscape } from "./race-audio-model.js";
+import {
+  DEFAULT_VOLUME_PERCENT,
+  assignVoices,
+  engineBusLevel,
+  mixSoundscape,
+  volumeGain,
+} from "./race-audio-model.js";
 
 const F1_VOICES = 6;
 const UPDATE_INTERVAL_S = 1 / 30;
@@ -15,7 +21,8 @@ const ENGINE_VOICE_LEVEL = 0.24;
 const COCKPIT_LOW_BOOST_DB = 7;
 const FADE_S = 0.25;
 const AMBIENCE_LEVELS = { wind: 0.35, rain: 0.22, crowd: 0.3, rotor: 0.28 };
-export const DEFAULT_VOLUME = 0.7;
+// Output limiter: holds peaks under full scale however far the volume bar is pushed
+const LIMITER = { threshold: -9, knee: 3, ratio: 20, attack: 0.002, release: 0.2 };
 
 // Harmonics of the firing note: [multiple, oscillator type, level, detune cents]
 const F1_PARTIALS = [
@@ -109,7 +116,7 @@ export class RaceAudio {
   constructor() {
     this.ctx = null;
     this.enabled = false;
-    this.volume = DEFAULT_VOLUME;
+    this.gain = volumeGain(DEFAULT_VOLUME_PERCENT);
     this.label = null;
     this.voiceIds = new Array(F1_VOICES).fill(null);
     this.lastUpdate = -Infinity;
@@ -123,7 +130,7 @@ export class RaceAudio {
     const now = this.ctx.currentTime;
     if (enabled) {
       await this.ctx.resume();
-      glide(this.master.gain, this.volume, this.ctx.currentTime, 0.08);
+      glide(this.master.gain, this.gain, this.ctx.currentTime, 0.08);
     } else {
       glide(this.master.gain, 0, now, FADE_S / 4);
       this.label = null;
@@ -133,9 +140,10 @@ export class RaceAudio {
     }
   }
 
-  setVolume(volume) {
-    this.volume = volume;
-    if (this.ctx && this.enabled) glide(this.master.gain, volume, this.ctx.currentTime, 0.05);
+  /** @param {number} percent volume bar position, 0-100 */
+  setVolume(percent) {
+    this.gain = volumeGain(percent);
+    if (this.ctx && this.enabled) glide(this.master.gain, this.gain, this.ctx.currentTime, 0.05);
   }
 
   /** Pauses audio processing while the tab is hidden, since the replay stops too. */
@@ -188,9 +196,9 @@ export class RaceAudio {
     this.ctx = ctx;
 
     const limiter = ctx.createDynamicsCompressor();
-    limiter.threshold.value = -12;
-    limiter.ratio.value = 6;
+    for (const [param, value] of Object.entries(LIMITER)) limiter[param].value = value;
     limiter.connect(ctx.destination);
+    this.output = limiter;
     this.master = ctx.createGain();
     this.master.gain.value = 0;
     this.master.connect(limiter);
