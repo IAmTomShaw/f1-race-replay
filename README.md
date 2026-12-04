@@ -128,6 +128,25 @@ pip install --upgrade fastf1
 
 ## Usage
 
+### 3D web replay track scenarios
+
+Run `python main.py --web`, choose any **Year**, **Grand Prix** and **Session**, and select **Load 3D Replay**. The web replay includes scenery profiles for all 32 venues listed in the FastF1 calendars from 2018 through 2026. Scenery follows the venue across seasons and Sprint sessions. The first load may download session data.
+
+Four 2024 races automatically open at a featured starting lap with a selected driver when you load them from the calendar. Other sessions open at the start.
+
+| Scenario | Starting point |
+| --- | --- |
+| Monaco street circuit | Lap 1 with Charles Leclerc |
+| Monza high-speed finish | Lap 47 with Charles Leclerc |
+| Interlagos wet-weather race | Lap 29 with Max Verstappen |
+| Bahrain desert night race | Lap 1 with Max Verstappen |
+
+The 3D view combines telemetry-derived track geometry with stylized surroundings inspired by each venue. Featured race views open in **Orbit 3D**. Use the restart control to watch from the beginning.
+
+Each venue has trackside structures, marshal shelters, and walls or guardrails with catch fencing. For the venue references and placement details, see [Trackside references](./docs/TrackScenery.md).
+
+Choose **Demo Track** for the instant showcase.
+
 **DEFAULT GUI MENU:** To use the new GUI menu system, you can simply run:
 ```bash
 python main.py

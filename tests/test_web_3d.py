@@ -3,6 +3,7 @@ import http.client
 import json
 import threading
 from http.server import ThreadingHTTPServer
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -64,6 +65,27 @@ def test_session_payload_explains_missing_data_for_a_past_session(monkeypatch, l
         build_web_session_payload(2026, 23, "S")
 
     assert "2026 Abu Dhabi Grand Prix (Sprint)" in str(exc.value)
+
+
+def test_session_payload_uses_telemetry_when_circuit_annotations_are_missing(monkeypatch):
+    angles = np.linspace(0, 2 * np.pi, 120, endpoint=False)
+    telemetry = pd.DataFrame({"X": 4000 * np.cos(angles), "Y": 3000 * np.sin(angles)})
+    lap = SimpleNamespace(get_telemetry=lambda: telemetry)
+    session = SimpleNamespace(
+        event={"EventName": "Spanish Grand Prix", "Location": "Madrid"},
+        laps=SimpleNamespace(empty=False, pick_fastest=lambda: lap),
+        drivers=[],
+        get_circuit_info=lambda: None,
+    )
+    _load_returns(monkeypatch, session)
+    monkeypatch.setattr(data_builder, "get_driver_colors", lambda _: {})
+    monkeypatch.setattr(data_builder, "_build_fast_vectorized_session", lambda **_: (b"", 1, 12.5, 1, [], [], [], []))
+
+    meta, _ = build_web_session_payload(2026, 14, "R")
+
+    assert meta["session_info"]["location"] == "Madrid"
+    assert meta["track"]["num_points"] == TRACK_RESAMPLE_POINTS
+    assert meta["track"]["corners"] == []
 
 
 def test_build_3d_track_geometry_extracts_elevation_and_drs():

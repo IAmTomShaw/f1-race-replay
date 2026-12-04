@@ -79,6 +79,16 @@ test("atmosphereFor is dry and bright in sunshine", () => {
   assert.equal(sunny.windStrength, 0);
 });
 
+test("clear nights are darker than clear days", () => {
+  const day = atmosphereFor(condition(), 0, 0);
+  const night = atmosphereFor(condition({ is_night: true }), 0, 0);
+
+  assert.equal(day.daylight, 1);
+  assert.equal(night.daylight, 0);
+  assert.ok(night.sunIntensity < day.sunIntensity);
+  assert.ok(night.skyColor.every((channel, i) => channel < day.skyColor[i]));
+});
+
 test("atmosphereFor rains harder in rain than in drizzle", () => {
   const drizzle = atmosphereFor(condition({ rain: "drizzle", sky: "overcast", track: "wet" }), 0, 0);
   const rain = atmosphereFor(condition({ rain: "rain", sky: "overcast", track: "wet" }), 0, 0);

@@ -1,4 +1,4 @@
-import { F1Scene3D } from "/static/scene3d.js?v=4";
+import { F1Scene3D } from "/static/scene3d.js?v=7";
 import {
   NullScene3D,
   WEBGL_UNAVAILABLE_MESSAGE,
@@ -7,7 +7,8 @@ import {
 } from "/static/viewport-fallback.js?v=4";
 import { WeatherHud } from "/static/weather-hud.js";
 import { conditionAt } from "/static/weather-model.js";
-import { carTelemetryAt } from "/static/frame-telemetry.js";
+import { carTelemetryAt, firstFrameAtLap } from "/static/frame-telemetry.js?v=2";
+import { scenarioForSession } from "/static/race-scenarios.js";
 import { RaceAudio } from "/static/race-audio.js";
 import { SoundControls } from "/static/sound-controls.js";
 
@@ -123,7 +124,7 @@ class PitWall3DApp {
     });
 
     this.elLoadBtn.addEventListener("click", () => this._loadSelectedSession());
-    this.elDemoBtn.addEventListener("click", () => this._loadDemo());
+    this.elDemoBtn.addEventListener("click", () => this._loadReplay());
 
     // Camera buttons
     document.getElementById("camera-buttons").addEventListener("click", (e) => {
@@ -268,10 +269,7 @@ class PitWall3DApp {
   async _init() {
     requestAnimationFrame((t) => this._tick(t));
 
-    const demoPromise = this._loadDemo().catch((err) => {
-      console.error("Demo load error:", err);
-      this.elSubtitle.textContent = `Demo load error: ${err.message || err}`;
-    });
+    const demoPromise = this._loadReplay({ initial: true });
 
     const statusPromise = (async () => {
       try {
@@ -341,6 +339,7 @@ class PitWall3DApp {
     try {
       const res = await fetch(`/api/schedule?year=${year}`);
       const data = await res.json();
+      if (Number(this.elYear.value) !== year) return;
       const events = data.events || [];
       if (!events.length) {
         this.elEvent.innerHTML = `<option value="">No events found</option>`;
@@ -349,7 +348,9 @@ class PitWall3DApp {
       const now = Date.now();
       this.elEvent.innerHTML = events.map((ev) => this._eventOptionHtml(ev, now)).join("");
     } catch (err) {
-      this.elEvent.innerHTML = `<option value="">Schedule unavailable</option>`;
+      if (Number(this.elYear.value) === year) {
+        this.elEvent.innerHTML = `<option value="">Schedule unavailable</option>`;
+      }
     }
   }
 
@@ -361,80 +362,88 @@ class PitWall3DApp {
     return `<option value="${ev.round_number}" data-type="${ev.type || ""}"${isUpcoming ? " disabled" : ""}>${label}</option>`;
   }
 
-  async _loadDemo() {
-    const [metaRes, binRes] = await Promise.all([
-      fetch("/api/demo/meta.json"),
-      fetch("/api/demo/frames.bin"),
-    ]);
-    const meta = await metaRes.json();
-    const buf = await binRes.arrayBuffer();
-    this._activateSession(meta, new Float32Array(buf));
-  }
-
-  async _loadSelectedSession() {
+  _loadSelectedSession() {
     const year = parseInt(this.elYear.value, 10);
     const round = parseInt(this.elEvent.value, 10);
     const sessionType = this.elSession.value || "R";
     if (!year || !round) return;
+    return this._loadReplay({ year, round, sessionType });
+  }
 
-    this.elLoadingOverlay.classList.remove("hidden");
-    this.elLoadingTitle.textContent = `Loading ${year} Round ${round} (${sessionType === "S" ? "Sprint" : "Race"})...`;
-    this.elLoadingStage.textContent = "Starting FastF1 telemetry pipeline...";
-    this.elLoadingBar.style.width = "8%";
+  async _loadReplay({ year, round, sessionType = "R", initial = false } = {}) {
+    const scenario = scenarioForSession(year, round, sessionType);
+    this.elLoadBtn.disabled = true;
+    this.elDemoBtn.disabled = true;
 
     try {
-      const startRes = await fetch("/api/sessions/load", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ year, round, session_type: sessionType }),
-      });
-      const startJob = await startRes.json();
-      if (!startRes.ok) {
-        throw new Error(startJob.error || "Failed to start session load");
+      let resource = "/api/demo";
+      if (round) {
+        const name = scenario?.name ?? `${year} Round ${round} (${sessionType === "S" ? "Sprint" : "Race"})`;
+        this.elLoadingOverlay.classList.remove("hidden");
+        this.elLoadingTitle.textContent = `Loading ${name}...`;
+        this.elLoadingStage.textContent = "Starting FastF1 telemetry pipeline...";
+        this.elLoadingBar.style.width = "8%";
+        const sessionKey = await this._waitForSession(year, round, sessionType);
+        resource = `/api/sessions/${sessionKey}`;
+        this.elLoadingStage.textContent = "Downloading 3D track & Float32 telemetry...";
+        this.elLoadingBar.style.width = "95%";
       }
-
-      let job = startJob;
-      while (job.status === "loading") {
-        await new Promise((r) => setTimeout(r, 700));
-        const pollRes = await fetch(`/api/jobs/${job.job_id}`);
-        job = await pollRes.json();
-        this.elLoadingStage.textContent = job.stage || "Processing...";
-        this.elLoadingBar.style.width = `${Math.max(8, job.progress || 10)}%`;
-      }
-
-      if (job.status === "error") {
-        throw new Error(job.error || "Session failed to load");
-      }
-
-      this.elLoadingStage.textContent = "Downloading 3D track & Float32 telemetry...";
-      this.elLoadingBar.style.width = "95%";
 
       const [metaRes, binRes] = await Promise.all([
-        fetch(`/api/sessions/${job.session_key}/meta.json`),
-        fetch(`/api/sessions/${job.session_key}/frames.bin`),
+        fetch(`${resource}/meta.json`),
+        fetch(`${resource}/frames.bin`),
       ]);
+      if (!metaRes.ok || !binRes.ok) throw new Error("Replay data could not be downloaded");
       const meta = await metaRes.json();
       const buf = await binRes.arrayBuffer();
-      this._activateSession(meta, new Float32Array(buf));
+      this._activateSession(meta, new Float32Array(buf), scenario);
     } catch (err) {
-      alert(`Could not load session: ${err.message || err}`);
+      const message = `Could not load ${scenario?.name ?? "replay"}: ${err.message || err}`;
+      if (initial) this.elSubtitle.textContent = message;
+      else alert(message);
     } finally {
       this.elLoadingOverlay.classList.add("hidden");
+      this.elLoadBtn.disabled = false;
+      this.elDemoBtn.disabled = false;
     }
   }
 
-  _activateSession(meta, floats) {
+  async _waitForSession(year, round, sessionType) {
+    const startRes = await fetch("/api/sessions/load", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ year, round, session_type: sessionType }),
+    });
+    let job = await startRes.json();
+    if (!startRes.ok) throw new Error(job.error || "Failed to start session load");
+
+    while (job.status === "loading") {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      const pollRes = await fetch(`/api/jobs/${job.job_id}`);
+      job = await pollRes.json();
+      if (!pollRes.ok) throw new Error(job.error || "Failed to check session progress");
+      this.elLoadingStage.textContent = job.stage || "Processing...";
+      this.elLoadingBar.style.width = `${Math.max(8, job.progress || 10)}%`;
+    }
+
+    if (job.status === "error") throw new Error(job.error || "Session failed to load");
+    return job.session_key;
+  }
+
+  _activateSession(meta, floats, scenario) {
     this.meta = meta;
     this.floats = floats;
-    this.frameIndex = 0;
+    this.frameIndex = scenario ? firstFrameAtLap(floats, meta.buffer_format, scenario.lap) : 0;
     this.isPlaying = true;
     this.elBtnPlay.textContent = "⏸";
     this.sparkHistory = [];
 
     const info = meta.session_info;
-    this.elSubtitle.textContent = meta.is_demo
-      ? "Interactive 3D Showcase • Pick any GP & click Load 3D Replay"
-      : `${info.year} ${info.event_name} • ${info.session_label} (${info.date})`;
+    const subtitle = meta.is_demo
+      ? "Interactive 3D Showcase"
+      : `${info.year} ${scenario?.name ?? info.event_name} • ${info.session_label} (${info.date})`;
+    this.elSubtitle.textContent = subtitle;
+    this.elSubtitle.title = subtitle;
 
     const elevDelta = meta.track?.bounds?.elevation_delta_m ?? 0;
     this.elWElev.textContent = `${elevDelta.toFixed(1)}m`;
@@ -442,9 +451,10 @@ class PitWall3DApp {
     this._buildLeaderboardSkeleton(meta.drivers);
     this._buildTimelineMarkers(meta);
 
-    this.selectedDriverIdx = 0;
+    if (scenario) this._setCameraMode("orbit");
     this.scene3d.loadSessionScene(meta);
-    this._refreshHud(true);
+    const driverIndex = scenario ? meta.drivers.findIndex((driver) => driver.code === scenario.driver) : 0;
+    this.selectDriver(Math.max(0, driverIndex));
   }
 
   _buildLeaderboardSkeleton(drivers) {

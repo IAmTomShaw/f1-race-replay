@@ -3,7 +3,7 @@
 // The look eases toward each new weather sample over a few seconds instead of jumping.
 
 import * as THREE from "three";
-import { DEFAULT_CONDITION, approachAtmosphere, atmosphereFor, conditionKey, conditionOf } from "./weather-model.js";
+import { DEFAULT_CONDITION, approachAtmosphere, atmosphereFor, conditionKey, conditionOf } from "./weather-model.js?v=2";
 
 const MAX_DROPS = 9000;
 const MAX_CLOUDS = 36;
@@ -23,6 +23,34 @@ const CLOUD_DRIFT_SCALE = 8;
 const CLOUD_BASE_OPACITY = 0.62;
 // Seen from above the cloud layer, clouds thin to a veil so the race stays visible
 const CLOUD_VEIL_FROM_ABOVE = 0.35;
+
+function makeSky() {
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(8000, 20, 12), new THREE.ShaderMaterial({
+    uniforms: { zenith: { value: new THREE.Color() }, horizon: { value: new THREE.Color() } },
+    vertexShader: /* glsl */ `
+      varying vec3 direction;
+      void main() {
+        direction = position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 zenith;
+      uniform vec3 horizon;
+      varying vec3 direction;
+      void main() {
+        float elevation = normalize(direction).y;
+        gl_FragColor = vec4(mix(horizon, zenith, smoothstep(-0.025, 0.6, elevation)), 1.0);
+        #include <colorspace_fragment>
+      }
+    `,
+    side: THREE.BackSide,
+    depthWrite: false,
+    depthTest: false,
+  }));
+  sky.renderOrder = -100;
+  return sky;
+}
 
 const RAIN_VERTEX = /* glsl */ `
   uniform vec3 uCenter;
@@ -99,7 +127,7 @@ function makeCloudTexture() {
 
 export class WeatherFX {
   /**
-   * @param {THREE.Scene} scene must have a Color background and FogExp2 fog
+   * @param {THREE.Scene} scene must have FogExp2 fog
    * @param {{sunLight: THREE.DirectionalLight, hemiLight: THREE.HemisphereLight}} lights
    */
   constructor(scene, { sunLight, hemiLight }) {
@@ -111,6 +139,8 @@ export class WeatherFX {
     this.target = atmosphereFor(DEFAULT_CONDITION, 0, 0);
     this.current = approachAtmosphere(null, this.target, 0);
     this._skyColor = new THREE.Color();
+    this._hazeColor = new THREE.Color(0xdce8f1);
+    this.sky = makeSky();
 
     this.rainOffset = new THREE.Vector3();
     this.rain = this._buildRain();
@@ -118,15 +148,18 @@ export class WeatherFX {
     this.clouds = this._buildClouds();
     this.cloudDrift = new THREE.Vector2();
     this.cloudLayout = { cx: 0, cz: 0, altitude: 400, half: 900 };
-    scene.add(this.rain, this.clouds);
+    scene.add(this.sky, this.rain, this.clouds);
   }
 
   /** Eases toward the conditions of a weather sample; null means no weather data. */
   setConditions(sample) {
-    const key = `${conditionKey(conditionOf(sample))}|${sample?.wind_direction}|${sample?.wind_speed}`;
+    const condition = conditionOf(sample);
+    const key = `${conditionKey(condition)}|${sample?.wind_direction}|${sample?.wind_speed}`;
     if (key === this.key) return;
+    const newScene = this.key === null;
     this.key = key;
-    this.target = atmosphereFor(conditionOf(sample), sample?.wind_direction, sample?.wind_speed);
+    this.target = atmosphereFor(condition, sample?.wind_direction, sample?.wind_speed);
+    if (newScene) this.current = approachAtmosphere(null, this._goal(), 0);
   }
 
   setEnabled(enabled) {
@@ -135,6 +168,7 @@ export class WeatherFX {
 
   /** Spreads the cloud layer over a circuit centred at (cx, cz) and `span` metres across. */
   layoutForCircuit(cx, cz, span) {
+    this.key = null;
     const altitude = Math.min(700, Math.max(220, span * 0.42));
     this.cloudLayout = { cx, cz, altitude, half: span * 0.85 };
     const random = mulberry32(42);
@@ -168,7 +202,8 @@ export class WeatherFX {
    */
   update(dt, camera, focus) {
     this.current = approachAtmosphere(this.current, this._goal(), dt);
-    this._applyLighting();
+    this.sky.position.copy(camera.position);
+    this._applyLighting(camera.position.distanceTo(focus));
     this._updateRain(dt, camera, focus);
     this._updateClouds(dt, camera);
   }
@@ -177,8 +212,9 @@ export class WeatherFX {
   // for the trackside flags
   _goal() {
     if (this.enabled) return this.target;
-    const { windX, windZ, windStrength } = this.target;
-    return { ...atmosphereFor(DEFAULT_CONDITION, 0, 0), windX, windZ, windStrength };
+    const { daylight, windX, windZ, windStrength } = this.target;
+    const clear = atmosphereFor({ ...DEFAULT_CONDITION, is_night: daylight === 0 }, 0, 0);
+    return { ...clear, windX, windZ, windStrength };
   }
 
   _buildRain() {
@@ -234,14 +270,17 @@ export class WeatherFX {
     return group;
   }
 
-  _applyLighting() {
+  _applyLighting(focusDistance) {
     const a = this.current;
     this.sunLight.intensity = a.sunIntensity;
     this.hemiLight.intensity = a.hemiIntensity;
     this._skyColor.setRGB(a.skyColor[0], a.skyColor[1], a.skyColor[2], THREE.SRGBColorSpace);
-    this.scene.background.copy(this._skyColor);
-    this.scene.fog.color.copy(this._skyColor);
-    this.scene.fog.density = a.fogDensity;
+    const { zenith, horizon } = this.sky.material.uniforms;
+    zenith.value.copy(this._skyColor);
+    horizon.value.copy(this._skyColor).lerp(this._hazeColor, 0.015 + a.daylight * 0.26);
+    this.scene.fog.color.copy(horizon.value);
+    // Preserve the visibility of the track in wide orbit views of long circuits.
+    this.scene.fog.density = a.fogDensity * (1300 / Math.max(1300, focusDistance));
   }
 
   _updateRain(dt, camera, focus) {

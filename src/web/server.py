@@ -190,7 +190,11 @@ def make_handler(state: ReplayWebState):
                     self.send_header("Content-Encoding", "gzip")
                 self.end_headers()
                 if not head_only and payload:
-                    self.wfile.write(payload)
+                    # Large race buffers can exhaust macOS socket buffers in one sendall.
+                    view = memoryview(payload)
+                    chunk_size = 256 * 1024
+                    for offset in range(0, len(view), chunk_size):
+                        self.wfile.write(view[offset:offset + chunk_size])
             except (BrokenPipeError, ConnectionResetError):
                 pass
             finally:
