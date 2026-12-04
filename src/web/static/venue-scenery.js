@@ -1,0 +1,431 @@
+import * as THREE from "three";
+import { addCircuitBarriers } from "./circuit-barriers3d.js";
+import { circuitDetails } from "./circuit-details.js";
+import { KERB_WIDTH_M } from "./circuit-edge-layout.js";
+import { addTrackObjects } from "./track-objects.js";
+import { getVenueProfile } from "./venue-profiles.js";
+import { LANDMARK_RADIUS, buildLandmark } from "./venue-landmarks.js";
+
+const SEA_LEVEL = -1.7;
+const TREE_COLORS = [0x3e6335, 0x55743b, 0x36573a, 0x647c40, 0x285239];
+const WALL_COLORS = [0xf0d4ae, 0xe3ad90, 0xd8bd9f, 0xe9dfca, 0xd6c4ad, 0xf2ddaf];
+const MODERN_COLORS = [0xc6c7c1, 0xb1bdc7, 0x96acb5, 0xe0d6bc, 0x97a2a9];
+const CITY_STYLES = {
+  harbour: { step: 41, clearance: 33, height: 22, roof: 0xa56850 },
+  village: { step: 77, clearance: 108, height: 7, roof: 0xa46951, outside: true },
+  skyline: { step: 55, clearance: 150, height: 36, roof: 0x818184, outside: true },
+  coastal: { step: 54, clearance: 55, height: 38, roof: 0x909a9e, modern: true },
+  modern: { step: 67, clearance: 90, height: 22, roof: 0xa6a598, modern: true },
+  marina: { step: 79, clearance: 63, height: 14, roof: 0xb6b3a0, modern: true },
+  strip: { step: 63, clearance: 38, height: 64, roof: 0x9e97a9, modern: true },
+};
+
+function randomAt(x, z) {
+  const value = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
+  return value - Math.floor(value);
+}
+
+function waterLayout(track, profile) {
+  if (!profile) return null;
+  const bounds = track.bounds;
+  const width = Math.max(100, bounds.max_x - bounds.min_x);
+  const depth = Math.max(100, bounds.max_z - bounds.min_z);
+  const cx = (bounds.min_x + bounds.max_x) / 2;
+  const cz = (bounds.min_z + bounds.max_z) / 2;
+  const fromHarbour = (x, z) => [cx + (x - 31.54) * width / 1124, cz + (z + 37.24) * depth / 448];
+  // Positive distances are inside the water, negative distances are inland.
+  function distanceAt(x, z) {
+    if (profile.kind === "harbour") {
+      const mx = 31.54 + (x - cx) * 1124 / width;
+      const mz = -37.24 + (z - cz) * 448 / depth;
+      const coast = 92 + mx * 0.1 - 225 * Math.exp(-(((mx + 218) / 142) ** 4));
+      return (mz - coast) * depth / 448;
+    }
+    if (profile.kind === "lake") {
+      const rx = profile.rx * width;
+      const rz = profile.rz * depth;
+      const shoreline = (1 - Math.hypot((x - cx - profile.x * width) / rx, (z - cz - profile.z * depth) / rz)) * Math.min(rx, rz);
+      if (profile.infield && shoreline > -40 && !isInsideCircuit(track, x, z)) return -40;
+      return shoreline;
+    }
+    const across = profile.axis === "x" ? x - cx : z - cz;
+    const along = profile.axis === "x" ? z - cz : x - cx;
+    const edge = profile.edge * (profile.axis === "x" ? width : depth);
+    const bend = Math.sin(along / 195) * 24;
+    if (profile.kind === "river") return 26 - Math.abs(across - edge - bend);
+    if (profile.kind === "island") return Math.abs(across) - edge + bend;
+    return Math.sign(edge) * (across - edge) + bend;
+  }
+  return { ...profile, cx, cz, distanceAt, fromHarbour };
+}
+
+function sampleTrack(track, x, z, safetyRadius = 0) {
+  let distanceSq = Infinity;
+  let elevation = 0;
+  let roadFloor = Infinity;
+  const safetyRadiusSq = safetyRadius * safetyRadius;
+  for (let i = 0; i < track.x.length; i++) {
+    const dx = x - track.x[i];
+    const dz = z - track.z[i];
+    const distance = dx * dx + dz * dz;
+    if (distance < distanceSq) {
+      distanceSq = distance;
+      elevation = track.y[i];
+    }
+    if (distance < safetyRadiusSq) roadFloor = Math.min(roadFloor, track.y[i]);
+  }
+  return { distance: Math.sqrt(distanceSq), elevation, roadFloor };
+}
+
+function isInsideCircuit(track, x, z) {
+  let inside = false;
+  for (let i = 0; i < track.x.length; i++) {
+    const j = (i + track.x.length - 1) % track.x.length;
+    const z0 = track.z[i];
+    const z1 = track.z[j];
+    if ((z0 > z) === (z1 > z)) continue;
+    const crossing = track.x[i] + (z - z0) * (track.x[j] - track.x[i]) / (z1 - z0);
+    if (x < crossing) inside = !inside;
+  }
+  return inside;
+}
+
+function buildTerrain(track, venue, water, span) {
+  const size = span + 2300;
+  const segments = Math.ceil(size / 30);
+  const cell = size / segments;
+  const cx = (track.bounds.min_x + track.bounds.max_x) / 2;
+  const cz = (track.bounds.min_z + track.bounds.max_z) / 2;
+  const xMin = cx - size / 2;
+  const zMin = cz - size / 2;
+  const geometry = new THREE.PlaneGeometry(size, size, segments, segments);
+  geometry.rotateX(-Math.PI / 2);
+  geometry.translate(cx, 0, cz);
+
+  const positions = geometry.attributes.position;
+  const colors = new Float32Array(positions.count * 3);
+  const baseColor = new THREE.Color(venue.ground);
+  const hillColor = new THREE.Color(0x71845b);
+  const color = new THREE.Color();
+  // Include the whole cell diagonal so interpolated terrain stays below the road.
+  const safetyRadius = (track.width_m || 14) / 2 + Math.SQRT2 * cell + 4;
+  for (let i = 0; i < positions.count; i++) {
+    const x = positions.getX(i);
+    const z = positions.getZ(i);
+    const { distance, elevation, roadFloor } = sampleTrack(track, x, z, safetyRadius);
+    const undulation = Math.sin(x / 172 + z / 155) * Math.cos(z / 248 - x / 340);
+    const hills = venue.hills ? Math.abs(undulation) * venue.hills * THREE.MathUtils.smoothstep(distance, 140, 620) : 0;
+    let height = elevation - 1.4 + hills + undulation * venue.relief * Math.min(1, distance / 260);
+    const inland = water ? -water.distanceAt(x, z) : 0;
+    if (water) {
+      const coastalRise = water.kind === "harbour" ? THREE.MathUtils.smoothstep(inland, 8, 400) * 42 : 0;
+      const land = Math.max(height, water.kind === "harbour" ? 3 : SEA_LEVEL + 1.5) + coastalRise;
+      const shore = THREE.MathUtils.smoothstep(inland, -23, 35);
+      const dryMargin = water.kind === "harbour" ? 0 : 1 - THREE.MathUtils.smoothstep(distance, 12, 44);
+      height = THREE.MathUtils.lerp(SEA_LEVEL - 7, land, Math.max(shore, dryMargin));
+    }
+    positions.setY(i, Math.min(height, roadFloor - 0.65));
+    const shade = 0.96 + undulation * 0.1 + randomAt(x, z) * 0.13;
+    color.copy(baseColor);
+    if (water?.kind === "harbour") {
+      const hillside = THREE.MathUtils.smoothstep(inland, 180, 540);
+      color.lerp(hillColor, hillside * (0.75 + undulation * 0.25));
+    }
+    const floodlightFalloff = venue.floodlights && venue.night ? 0.28 + 0.72 * Math.exp(-distance / 120) : 1;
+    color.multiplyScalar(shade * floodlightFalloff).toArray(colors, i * 3);
+  }
+  geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
+
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
+  mesh.receiveShadow = true;
+  // Sample the same triangles used by PlaneGeometry so props can sit on the mesh.
+  function heightAt(x, z) {
+    const gx = THREE.MathUtils.clamp((x - xMin) / cell, 0, segments - 0.001);
+    const gz = THREE.MathUtils.clamp((z - zMin) / cell, 0, segments - 0.001);
+    const col = Math.floor(gx);
+    const row = Math.floor(gz);
+    const u = gx - col;
+    const v = gz - row;
+    const a = row * (segments + 1) + col;
+    const nw = positions.getY(a);
+    const ne = positions.getY(a + 1);
+    const sw = positions.getY(a + segments + 1);
+    const se = positions.getY(a + segments + 2);
+    return u + v <= 1
+      ? nw + (ne - nw) * u + (sw - nw) * v
+      : se + (sw - se) * (1 - u) + (ne - se) * (1 - v);
+  }
+  return { mesh, heightAt };
+}
+
+function addInstances(group, geometry, material, parts) {
+  if (!parts.length) {
+    geometry.dispose();
+    material.dispose();
+    return;
+  }
+  const mesh = new THREE.InstancedMesh(geometry, material, parts.length);
+  const transform = new THREE.Object3D();
+  const color = new THREE.Color();
+  parts.forEach(({ x, y, z, w, h, d, yaw = 0, tint }, i) => {
+    transform.position.set(x, y, z);
+    transform.rotation.y = yaw;
+    transform.scale.set(w, h, d);
+    transform.updateMatrix();
+    mesh.setMatrixAt(i, transform.matrix);
+    if (tint !== undefined) mesh.setColorAt(i, color.setHex(tint));
+  });
+  group.add(mesh);
+}
+
+function clearOfStands(stands, x, z, margin = 0) {
+  return stands.every((s) => Math.hypot(x - s.x, z - s.z) >= s.length / 2 + margin);
+}
+
+function clearOfSites(sites, x, z, margin = 0) {
+  return sites.every((site) => Math.hypot(x - site.x, z - site.z) >= site.radius + margin);
+}
+
+function addTrees(group, track, terrain, stands, venue, sites) {
+  const trunks = [];
+  const crowns = [];
+  const step = venue.trees;
+  const city = CITY_STYLES[venue.city];
+  const { min_x, max_x, min_z, max_z } = track.bounds;
+  for (let z = min_z - 270; z < max_z + 270; z += step) {
+    for (let x = min_x - 270; x < max_x + 270; x += step) {
+      const seed = randomAt(x, z);
+      if (seed < (step < 32 ? 0.2 : 0.46)) continue;
+      const px = x + (randomAt(z, x) - 0.5) * step * 0.9;
+      const pz = z + (seed - 0.5) * step * 0.9;
+      const { distance } = sampleTrack(track, px, pz);
+      if (distance < 22 || !clearOfStands(stands, px, pz) || !clearOfSites(sites, px, pz)) continue;
+      const y = terrain.heightAt(px, pz);
+      if (venue.water && y < SEA_LEVEL + 1) continue;
+      if (city && distance > city.clearance - 1 && seed < 0.85) continue;
+      const height = 3 + seed * 6.7;
+      const crown = height * 0.8;
+      const tint = TREE_COLORS[Math.floor(randomAt(x + 3, z) * TREE_COLORS.length)];
+      trunks.push({ x: px, y: y + height * 0.28, z: pz, w: 0.7, h: height * 0.65, d: 0.7 });
+      crowns.push(
+        { x: px, y: y + height * 0.71, z: pz, w: crown, h: height * 0.66, d: crown, tint },
+        { x: px + crown * 0.28, y: y + height * 0.55, z: pz - crown * 0.2, w: crown * 0.8, h: height * 0.46, d: crown * 0.86, tint },
+      );
+    }
+  }
+  addInstances(group, new THREE.CylinderGeometry(0.3, 0.52, 1, 5), new THREE.MeshStandardMaterial({ color: 0x675844 }), trunks);
+  addInstances(group, new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshStandardMaterial({ roughness: 1 }), crowns);
+}
+
+function makeFacadeTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#eee9df";
+  ctx.fillRect(0, 0, 128, 128);
+  for (let y = 9; y < 119; y += 20) {
+    ctx.fillStyle = "#c8baa9";
+    ctx.fillRect(0, y + 12, 128, 2);
+    for (let x = 8; x < 125; x += 24) {
+      ctx.fillStyle = "#545c62";
+      ctx.fillRect(x, y, 12, 12);
+      ctx.fillStyle = "#899698";
+      ctx.fillRect(x + 2, y + 1, 4, 9);
+      ctx.fillStyle = "#f4e9d7";
+      ctx.fillRect(x - 1, y + 11, 14, 2);
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function addBuildings(group, track, terrain, stands, venue, sites) {
+  const facades = [];
+  const roofs = [];
+  const { min_x, max_x, min_z, max_z } = track.bounds;
+  const style = CITY_STYLES[venue.city];
+  const { step } = style;
+  const palette = style.modern ? MODERN_COLORS : WALL_COLORS;
+  for (let z = min_z - 425; z < max_z + 425; z += step) {
+    for (let x = min_x - 320; x < max_x + 320; x += step) {
+      const seed = randomAt(x, z);
+      const px = x + (seed - 0.5) * 12;
+      const { distance } = sampleTrack(track, px, z);
+      const base = terrain.heightAt(px, z);
+      if (seed < 0.2 || distance < style.clearance || (style.outside && isInsideCircuit(track, px, z))) continue;
+      if (venue.water && base < SEA_LEVEL + 1) continue;
+      if (!clearOfStands(stands, px, z, 12) || !clearOfSites(sites, px, z, 24)) continue;
+      const w = 15 + seed * 18;
+      const d = 13 + seed * 14;
+      const skylineHeight = style.outside ? THREE.MathUtils.lerp(5, style.height, THREE.MathUtils.smoothstep(distance, 150, 620)) : style.height;
+      const h = 8 + seed * seed * skylineHeight;
+      const tint = palette[Math.floor(randomAt(x + 7, z) * palette.length)];
+      facades.push({ x: px, y: base + h / 2 - 1, z, w, h: h + 2, d, tint });
+      roofs.push({ x: px, y: base + h + 1.25, z, w: w + 1.5, h: style.modern ? 1.4 : 3.2, d: d + 1.5, yaw: Math.PI / 4 });
+    }
+  }
+  addInstances(group, new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ map: makeFacadeTexture(), roughness: 0.86 }), facades);
+  addInstances(group, new THREE.CylinderGeometry(0.63, 0.71, 1, 4), new THREE.MeshStandardMaterial({ color: style.roof, roughness: 0.92 }), roofs);
+}
+
+function addWater(group, layout, span) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#a8cad0";
+  ctx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 260; i++) {
+    ctx.fillStyle = i % 3 ? "#a0c2c9" : "#b4d2d5";
+    ctx.fillRect(randomAt(i, 1) * 128, randomAt(i, 2) * 128, 3 + randomAt(i, 3) * 13, 0.65);
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  const size = span + 2300;
+  map.repeat.setScalar(Math.round(size / 54));
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshStandardMaterial({
+    color: layout.color, map, roughness: 0.43, metalness: 0.22,
+  }));
+  water.rotation.x = -Math.PI / 2;
+  water.position.set(layout.cx, SEA_LEVEL, layout.cz);
+  group.add(water);
+}
+
+function addMarina(group, track, terrain, layout) {
+  const hulls = [];
+  const cabins = [];
+  const docks = [];
+  for (let mooring = -300; mooring <= -93; mooring += 44) {
+    const [x, z] = layout.fromHarbour(mooring, -3 + (mooring + 280) * 0.14);
+    if (terrain.heightAt(x, z) > SEA_LEVEL || sampleTrack(track, x, z).distance < 40) continue;
+    docks.push({ x, y: SEA_LEVEL + 0.35, z, w: 3.2, h: 0.55, d: 36 });
+    for (let slot = -1; slot <= 1; slot++) {
+      const px = x + (slot % 2 ? -9 : 9);
+      const pz = z + slot * 12;
+      if (terrain.heightAt(px, pz) > SEA_LEVEL || sampleTrack(track, px, pz).distance < 26) continue;
+      hulls.push({ x: px, y: SEA_LEVEL + 0.6, z: pz, w: 15.5, h: 1.6, d: 4.5 });
+      cabins.push({ x: px - 1.5, y: SEA_LEVEL + 1.8, z: pz, w: 6.3, h: 1.25, d: 3.1 });
+    }
+  }
+  addInstances(group, new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ color: 0xa89376 }), docks);
+  addInstances(group, new THREE.SphereGeometry(0.5, 14, 8), new THREE.MeshStandardMaterial({ color: 0xf2ede4 }), hulls);
+  addInstances(group, new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ color: 0xe8e5da }), cabins);
+}
+
+function addFloodlights(group, track, terrain, stands, sites, water) {
+  const poles = [];
+  const lamps = [];
+  const n = track.x.length;
+  for (let i = 0; i < n; i += 38) {
+    const next = (i + 1) % n;
+    const dx = track.x[next] - track.x[i];
+    const dz = track.z[next] - track.z[i];
+    const length = Math.hypot(dx, dz) || 1;
+    const yaw = Math.atan2(-dz, dx);
+    for (const side of [-1, 1]) {
+      const px = track.x[i] - 37 * side * dz / length;
+      const pz = track.z[i] + 37 * side * dx / length;
+      if (sampleTrack(track, px, pz).distance < 21 || !clearOfStands(stands, px, pz) || !clearOfSites(sites, px, pz)) continue;
+      const y = terrain.heightAt(px, pz);
+      if (water && y < SEA_LEVEL + 1) continue;
+      poles.push({ x: px, y: y + 8.5, z: pz, w: 0.8, h: 17, d: 0.8 });
+      lamps.push({ x: px, y: y + 17, z: pz, w: 8.5, h: 1.2, d: 1.6, yaw });
+    }
+  }
+  addInstances(group, new THREE.CylinderGeometry(0.35, 0.65, 1, 6), new THREE.MeshStandardMaterial({ color: 0x777c83 }), poles);
+  addInstances(group, new THREE.BoxGeometry(), new THREE.MeshBasicMaterial({ color: 0xffefd4, toneMapped: false }), lamps);
+}
+
+function findLandmarkSite(name, track, terrain, stands, water) {
+  const radius = LANDMARK_RADIUS[name];
+  if (!radius) return null;
+  const { min_x, max_x, min_z, max_z } = track.bounds;
+  const centreX = (min_x + max_x) / 2;
+  const centreZ = (min_z + max_z) / 2;
+  const lapFractions = { "observation tower": 0.72, "ferris wheel": 0.94, flyer: 0.88, sphere: 0.25, "marina hotel": 0.86, "exhibition halls": 0.04 };
+  const index = Math.floor(track.x.length * (lapFractions[name] ?? 0));
+  let anchorX = lapFractions[name] === undefined ? centreX : track.x[index];
+  let anchorZ = lapFractions[name] === undefined ? centreZ : track.z[index];
+  if (name === "sakhir tower") {
+    anchorX += (max_x - min_x) * 0.22;
+    anchorZ += (max_z - min_z) * 0.39;
+  }
+
+  for (let offset = 0; offset <= radius + 360; offset += 27) {
+    const directions = offset === 0 ? 1 : 12;
+    for (let i = 0; i < directions; i++) {
+      const angle = i * 2 * Math.PI / directions;
+      const x = anchorX + Math.cos(angle) * offset;
+      const z = anchorZ + Math.sin(angle) * offset;
+      if (sampleTrack(track, x, z).distance < radius + (track.width_m || 14) / 2 + 8) continue;
+      if (!clearOfStands(stands, x, z, radius)) continue;
+      const y = terrain.heightAt(x, z);
+      if (water && (y < SEA_LEVEL + 1 || water.distanceAt(x, z) > -radius * 0.5)) continue;
+      return { x, y, z, radius };
+    }
+  }
+  return null;
+}
+
+export class VenueScenery {
+  constructor(scene) {
+    this.group = new THREE.Group();
+    scene.add(this.group);
+  }
+
+  rebuild(meta, stands, span, elevationScale) {
+    for (const child of this.group.children) {
+      child.traverse((object) => {
+        if (!object.geometry) return;
+        object.dispose?.();
+        object.geometry.dispose();
+        object.material.map?.dispose();
+        object.material.dispose();
+      });
+    }
+    this.group.clear();
+    const venue = getVenueProfile(meta);
+    venue.night = Boolean(meta.weather_timeline?.[0]?.condition?.is_night);
+
+    const track = meta.track;
+    const water = waterLayout(track, venue.water);
+    const terrain = buildTerrain(track, venue, water, span);
+    this.terrain = terrain;
+    const site = findLandmarkSite(venue.landmark, track, terrain, stands, water);
+    const details = circuitDetails(venue.id);
+    this.group.add(terrain.mesh);
+    if (water) addWater(this.group, water, span);
+    if (water?.kind === "harbour") addMarina(this.group, track, terrain, water);
+    const halfWidth = (track.width_m || 14) / 2;
+    const waterLevel = water ? SEA_LEVEL : null;
+    const reserved = addTrackObjects(this.group, track, details.objects, {
+      heightAt: terrain.heightAt,
+      roadClearance: halfWidth + KERB_WIDTH_M + 2,
+      wallOffset: halfWidth + details.barrier.setback,
+      sites: site ? [site] : [],
+      stands,
+      waterLevel,
+    });
+    addCircuitBarriers(this.group, track, details, terrain.heightAt, reserved, waterLevel);
+    if (venue.city) addBuildings(this.group, track, terrain, stands, venue, reserved);
+    if (venue.trees) addTrees(this.group, track, terrain, stands, venue, reserved);
+    if (venue.floodlights) addFloodlights(this.group, track, terrain, stands, reserved, water);
+    if (site) {
+      const landmark = buildLandmark(venue.landmark);
+      landmark.position.set(site.x, site.y - 0.25, site.z);
+      this.group.add(landmark);
+    }
+
+    this.setElevationScale(elevationScale);
+  }
+
+  setElevationScale(scale) {
+    this.group.scale.y = scale;
+  }
+
+  groundLevel(x, z) {
+    return this.terrain ? this.terrain.heightAt(x, z) * this.group.scale.y - 0.3 : -2.15;
+  }
+}
