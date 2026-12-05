@@ -1,4 +1,3 @@
-import os
 from datetime import datetime
 
 from PySide6.QtCore import QThread, Signal
@@ -12,6 +11,15 @@ def _f1account():
     try:
         from fastf1.internals import f1account
         return f1account
+    except ImportError:
+        return None
+
+
+def _f1login():
+    """Return FastF1's direct credential login function, or None if unavailable."""
+    try:
+        from fastf1.internals.f1account.login import login
+        return login
     except ImportError:
         return None
 
@@ -77,19 +85,21 @@ class LoginWorker(QThread):
 
     def run(self):
         account = _f1account()
-        # FastF1 reads the credentials from these variables; they are only
-        # kept for the duration of the sign-in and never written to disk.
-        os.environ["F1_USERNAME"] = self.username
-        os.environ["F1_PASSWORD"] = self.password
+        direct_login = _f1login()
+        if account is None or direct_login is None:
+            self.password = None
+            self.failure.emit("Direct F1TV sign-in is unavailable in this FastF1 version.")
+            return
+        username, password = self.username, self.password
+        self.password = None
         try:
-            account.get_token(force_renew=True, method="password")
+            account.token_manager.get(
+                force_renew=True,
+                auth_func=lambda: direct_login(username, password),
+            )
             self.success.emit()
         except Exception as e:
             self.failure.emit(str(e) or e.__class__.__name__)
-        finally:
-            os.environ.pop("F1_USERNAME", None)
-            os.environ.pop("F1_PASSWORD", None)
-            self.password = None
 
 
 class F1TVLoginDialog(QDialog):
@@ -134,12 +144,12 @@ class F1TVLoginDialog(QDialog):
         self.sign_in_btn = QPushButton("Sign in")
         self.sign_in_btn.setDefault(True)
         self.sign_in_btn.clicked.connect(self._sign_in)
-        close_btn = QPushButton("Close")
-        close_btn.clicked.connect(self.accept)
+        self.close_btn = QPushButton("Close")
+        self.close_btn.clicked.connect(self.accept)
         buttons.addWidget(self.sign_out_btn)
         buttons.addStretch()
         buttons.addWidget(self.sign_in_btn)
-        buttons.addWidget(close_btn)
+        buttons.addWidget(self.close_btn)
         layout.addLayout(buttons)
 
         self._refresh_status()
@@ -151,8 +161,21 @@ class F1TVLoginDialog(QDialog):
         self.sign_in_btn.setEnabled(_f1account() is not None)
 
     def _set_busy(self, busy):
-        for w in (self.username_edit, self.password_edit, self.sign_in_btn):
+        for w in (self.username_edit, self.password_edit, self.sign_in_btn, self.close_btn):
             w.setEnabled(not busy)
+        if busy:
+            self.sign_out_btn.setEnabled(False)
+
+    def reject(self):
+        if self.worker is not None and self.worker.isRunning():
+            return
+        super().reject()
+
+    def closeEvent(self, event):
+        if self.worker is not None and self.worker.isRunning():
+            event.ignore()
+            return
+        super().closeEvent(event)
 
     def _sign_in(self):
         username = self.username_edit.text().strip()
@@ -169,6 +192,9 @@ class F1TVLoginDialog(QDialog):
         self.password_edit.clear()
 
     def _on_success(self):
+        if self.worker is not None:
+            self.worker.wait()
+            self.worker = None
         self._set_busy(False)
         self._refresh_status()
         parent = self.parentWidget()
@@ -178,6 +204,9 @@ class F1TVLoginDialog(QDialog):
                                 "Sign-in successful. You are now signed in to F1TV.")
 
     def _on_failure(self, message):
+        if self.worker is not None:
+            self.worker.wait()
+            self.worker = None
         self._set_busy(False)
         self.message_label.setText(f"Sign-in failed: {message}")
         self._refresh_status()
