@@ -17,6 +17,7 @@ SLOW_KEYS = (
 )
 _SLOW_PREFIX = b'{"slow_only": true'
 _MAX_EMIT_HZ = 30.0
+_MAX_BUFFER_BYTES = 16 * 1024 * 1024  # 16 MiB cap against unbounded line buffering
 
 
 class _ClientChannel:
@@ -122,23 +123,23 @@ class TelemetryStreamServer:
 
   def needs_slow_state(self):
     # True when no slow state has been published yet (e.g. before the first broadcast).
-    return self._slow_bytes is None
+    with self.clients_lock:
+      return self._slow_bytes is None
 
   def broadcast(self, data):
     slow_part = {k: data[k] for k in SLOW_KEYS if k in data}
     tick = None
     slow_bytes = None
 
-    if slow_part:
-      self._slow_state.update(slow_part)
-      slow_bytes = (json.dumps({"slow_only": True, **self._slow_state}) + "\n").encode('utf-8')
-      self._slow_bytes = slow_bytes
-
     tick_part = {k: v for k, v in data.items() if k not in SLOW_KEYS}
     if tick_part:
       tick = (json.dumps(tick_part) + "\n").encode('utf-8')
 
     with self.clients_lock:
+      if slow_part:
+        self._slow_state.update(slow_part)
+        slow_bytes = (json.dumps({"slow_only": True, **self._slow_state}) + "\n").encode('utf-8')
+        self._slow_bytes = slow_bytes
       clients_copy = list(self.clients)
     for channel in clients_copy:
       channel.push(tick=tick, slow=slow_bytes)
@@ -229,9 +230,17 @@ class TelemetryStreamClient(QThread):
         if b'\n' in buffer:
           *lines, rest = bytes(buffer).split(b'\n')
           buffer = bytearray(rest)
+          if len(buffer) > _MAX_BUFFER_BYTES:
+            buffer.clear()
+            self.error_occurred.emit("Receive error: message exceeded maximum buffer size")
+            self.connected = False
+            break
           # Slow messages are always applied; of the per-frame messages only the
           # newest is decoded, since older ones are already stale.
           for line in lines:
+            if len(line) > _MAX_BUFFER_BYTES:
+              self.error_occurred.emit("Receive error: message exceeded maximum buffer size")
+              continue
             if not line.strip():
               continue
             if line.startswith(_SLOW_PREFIX):
@@ -243,6 +252,11 @@ class TelemetryStreamClient(QThread):
                 self.error_occurred.emit(f"JSON decode error: {str(e)}")
             else:
               pending_tick = line
+        elif len(buffer) > _MAX_BUFFER_BYTES:
+          buffer.clear()
+          self.error_occurred.emit("Receive error: message exceeded maximum buffer size")
+          self.connected = False
+          break
       except socket.timeout:
         pass
       except Exception as e:
