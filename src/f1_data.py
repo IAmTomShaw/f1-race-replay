@@ -1,6 +1,8 @@
+import gzip
+import json
 import math
 import os
-import pickle
+import re
 import sys
 from datetime import timedelta, date
 from multiprocessing import Pool, cpu_count
@@ -747,23 +749,75 @@ def _compute_safety_car_positions(frames, track_statuses, session):
     print(f"Safety Car: Computed positions for {sc_frame_count} frames")
 
 
+def _computed_telemetry_cache_path(session, cache_suffix: str) -> str:
+    """Return a safe, sanitized .json.gz cache path inside computed_data_location."""
+    settings = get_settings()
+    cache_dir = settings.computed_data_location or "computed_data"
+    safe_event = re.sub(r"[^A-Za-z0-9_-]+", "_", str(session)).strip("_-") or "session"
+    return os.path.join(cache_dir, f"{safe_event}_{cache_suffix}_telemetry.json.gz")
+
+
+def _json_default(obj):
+    if isinstance(obj, np.integer):
+        return int(obj)
+    if isinstance(obj, np.floating):
+        return float(obj)
+    if isinstance(obj, np.bool_):
+        return bool(obj)
+    if isinstance(obj, np.ndarray):
+        return obj.tolist()
+    raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
+
+
+def _load_telemetry_cache(cache_path: str):
+    """Load compressed JSON telemetry cache, returning None on miss or corruption."""
+    try:
+        with gzip.open(cache_path, "rt", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else None
+    except (FileNotFoundError, OSError, json.JSONDecodeError, EOFError, ValueError):
+        return None
+
+
+def _save_telemetry_cache(cache_path: str, payload: dict) -> None:
+    """Atomically write compressed JSON telemetry cache."""
+    cache_dir = os.path.dirname(cache_path)
+    if cache_dir:
+        os.makedirs(cache_dir, exist_ok=True)
+    tmp_path = f"{cache_path}.tmp.{os.getpid()}"
+    try:
+        with gzip.open(tmp_path, "wt", encoding="utf-8") as f:
+            json.dump(payload, f, default=_json_default)
+        os.replace(tmp_path, cache_path)
+    except Exception:
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
 def get_race_telemetry(session, session_type="R"):
-    event_name = str(session).replace(" ", "_")
     cache_suffix = "sprint" if session_type == "S" else "race"
+    cache_path = _computed_telemetry_cache_path(session, cache_suffix)
 
     # Check if this data has already been computed
-
-    try:
-        if "--refresh-data" not in sys.argv:
-            with open(
-                f"computed_data/{event_name}_{cache_suffix}_telemetry.pkl", "rb"
-            ) as f:
-                frames = pickle.load(f)
-                print(f"Loaded precomputed {cache_suffix} telemetry data.")
-                print("The replay should begin in a new window shortly!")
-                return frames
-    except FileNotFoundError:
-        pass  # Need to compute from scratch
+    if "--refresh-data" not in sys.argv:
+        cached = _load_telemetry_cache(cache_path)
+        if cached is not None:
+            if isinstance(cached.get("driver_colors"), dict):
+                cached["driver_colors"] = {
+                    k: tuple(v) if isinstance(v, list) else v
+                    for k, v in cached["driver_colors"].items()
+                }
+            if isinstance(cached.get("max_tyre_life"), dict):
+                cached["max_tyre_life"] = {
+                    int(k): v for k, v in cached["max_tyre_life"].items()
+                }
+            print(f"Loaded precomputed {cache_suffix} telemetry data.")
+            print("The replay should begin in a new window shortly!")
+            return cached
 
     drivers = session.drivers
 
@@ -1123,31 +1177,20 @@ def get_race_telemetry(session, session_type="R"):
     _compute_safety_car_positions(frames, formatted_track_statuses, session)
     print("completed telemetry extraction...")
     print("Saving to cache file...")
-    # If computed_data/ directory doesn't exist, create it
-    if not os.path.exists("computed_data"):
-        os.makedirs("computed_data")
-
-    # Save using pickle (10-100x faster than JSON)
-    with open(f"computed_data/{event_name}_{cache_suffix}_telemetry.pkl", "wb") as f:
-        pickle.dump({
-            "frames": frames,
-            "driver_colors": get_driver_colors(session),
-            "track_statuses": formatted_track_statuses,
-            "race_control_messages": formatted_rc_messages,
-            "total_laps": int(max_lap_number),
-            "max_tyre_life": max_tyre_life_map,
-        }, f, protocol=pickle.HIGHEST_PROTOCOL)
-
-    print("Saved Successfully!")
-    print("The replay should begin in a new window shortly")
-    return {
+    driver_colors = get_driver_colors(session)
+    payload = {
         "frames": frames,
-        "driver_colors": get_driver_colors(session),
+        "driver_colors": driver_colors,
         "track_statuses": formatted_track_statuses,
         "race_control_messages": formatted_rc_messages,
         "total_laps": int(max_lap_number),
         "max_tyre_life": max_tyre_life_map,
     }
+    _save_telemetry_cache(cache_path, payload)
+
+    print("Saved Successfully!")
+    print("The replay should begin in a new window shortly")
+    return payload
 
 
 def get_qualifying_results(session):
@@ -1539,21 +1582,19 @@ def get_quali_telemetry(session, session_type="Q"):
     #   }
     # }
 
-    event_name = str(session).replace(" ", "_")
     cache_suffix = "sprintquali" if session_type == "SQ" else "quali"
+    cache_path = _computed_telemetry_cache_path(session, cache_suffix)
 
     # Check if this data has already been computed
-    try:
-        if "--refresh-data" not in sys.argv:
-            with open(
-                f"computed_data/{event_name}_{cache_suffix}_telemetry.pkl", "rb"
-            ) as f:
-                data = pickle.load(f)
-                print(f"Loaded precomputed {cache_suffix} telemetry data.")
-                print("The replay should begin in a new window shortly!")
-                return data
-    except FileNotFoundError:
-        pass  # Need to compute from scratch
+    if "--refresh-data" not in sys.argv:
+        data = _load_telemetry_cache(cache_path)
+        if data is not None:
+            for res in data.get("results", []):
+                if isinstance(res, dict) and isinstance(res.get("color"), list):
+                    res["color"] = tuple(res["color"])
+            print(f"Loaded precomputed {cache_suffix} telemetry data.")
+            print("The replay should begin in a new window shortly!")
+            return data
 
     qualifying_results = get_qualifying_results(session)
 
@@ -1588,29 +1629,15 @@ def get_quali_telemetry(session, session_type="Q"):
         if result["min_speed"] < min_speed or min_speed == 0.0:
             min_speed = result["min_speed"]
 
-    # Save to the compute_data directory
-
-    if not os.path.exists("computed_data"):
-        os.makedirs("computed_data")
-
-    with open(f"computed_data/{event_name}_{cache_suffix}_telemetry.pkl", "wb") as f:
-        pickle.dump(
-            {
-                "results": qualifying_results,
-                "telemetry": telemetry_data,
-                "max_speed": max_speed,
-                "min_speed": min_speed,
-            },
-            f,
-            protocol=pickle.HIGHEST_PROTOCOL,
-        )
-
-    return {
+    payload = {
         "results": qualifying_results,
         "telemetry": telemetry_data,
         "max_speed": max_speed,
         "min_speed": min_speed,
     }
+    _save_telemetry_cache(cache_path, payload)
+
+    return payload
 
 
 def get_race_weekends_by_year(year):
