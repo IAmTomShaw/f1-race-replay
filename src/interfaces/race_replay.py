@@ -259,11 +259,38 @@ class F1RaceReplayWindow(arcade.Window):
         self.show_drivers_championship = False
         self.show_constructors_championship = False
 
-    def _broadcast_telemetry_state(self):
-        """Broadcast current telemetry state to connected clients."""
+    _BROADCAST_INTERVAL_S = 1.0 / 30.0
+    _SLOW_BROADCAST_INTERVAL_S = 1.0
+
+    def _broadcast_telemetry_state(self, throttle=False):
+        """Broadcast current telemetry state to connected clients.
+
+        With throttle=True (per-tick playback updates) the broadcast is skipped when
+        the frame is unchanged or the last one was sent too recently. Explicit state
+        changes (seek, pause, speed) call without throttle and are sent immediately.
+        """
         if not hasattr(self, 'telemetry_stream') or not self.telemetry_stream:
             return
-            
+
+        now = time.monotonic()
+        frame_key = int(self.frame_index)
+        last = getattr(self, '_last_broadcast', None)
+        if throttle and last is not None and (
+            frame_key == last[0] or now - last[1] < self._BROADCAST_INTERVAL_S
+        ):
+            return
+        self._last_broadcast = (frame_key, now)
+
+        # Large/static fields are only re-sent periodically (and to newly connected
+        # clients by the server), not with every frame.
+        include_slow = (
+            not throttle
+            or self.telemetry_stream.needs_slow_state()
+            or now - getattr(self, '_last_slow_broadcast', 0.0) >= self._SLOW_BROADCAST_INTERVAL_S
+        )
+        if include_slow:
+            self._last_slow_broadcast = now
+
         current_frame = self.frames[min(int(self.frame_index), len(self.frames) - 1)] if self.frames else None
         
         # Get current track status
@@ -275,10 +302,13 @@ class F1RaceReplayWindow(arcade.Window):
                     (status["end_time"] is None or current_time <= status["end_time"])):
                     current_track_status = status["status"]
                     
-        # Calculate leader info
+        # Calculate leader info (cached per frame; projection is relatively costly)
         leader_code = ""
         leader_lap = 1
-        if current_frame and "drivers" in current_frame:
+        cached_leader = getattr(self, '_leader_cache', None)
+        if cached_leader is not None and cached_leader[0] == frame_key:
+            _, leader_code, leader_lap = cached_leader
+        elif current_frame and "drivers" in current_frame:
             driver_progress = {}
             for code, pos in current_frame["drivers"].items():
                 x, y = pos.get("x", 0.0), pos.get("y", 0.0)
@@ -298,6 +328,7 @@ class F1RaceReplayWindow(arcade.Window):
             if driver_progress:
                 leader_code = max(driver_progress.keys(), key=lambda c: driver_progress[c])
                 leader_lap = current_frame["drivers"][leader_code].get("lap", 1)
+            self._leader_cache = (frame_key, leader_code, leader_lap)
         
         # Format time
         t = current_frame["t"] if current_frame else 0
@@ -306,34 +337,13 @@ class F1RaceReplayWindow(arcade.Window):
         seconds = int(t % 60)
         time_str = f"{hours:02}:{minutes:02}:{seconds:02}"
         
-        # Gather all race control events up to the current frame time.
-        # Sends the full history every broadcast so newly opened windows
-        # receive all past events immediately.  The list is small (30-80
-        # messages per race) and the window de-duplicates on its end.
-        rc_events = []
-        if current_frame and self.race_control_messages:
-            frame_time = current_frame["t"]
-            for msg in self.race_control_messages:
-                if msg["time"] <= frame_time:
-                    rc_events.append(msg)
-                else:
-                    break  # list is sorted, nothing further will match
-
-        hex_driver_colors = {
-            code: "#{:02X}{:02X}{:02X}".format(*rgb)
-            for code, rgb in self.driver_colors.items()
-        }
         payload = {
-            "frame_index": int(self.frame_index),
+            "frame_index": frame_key,
             "frame": current_frame,
             "track_status": current_track_status,
             "playback_speed": self.playback_speed,
             "is_paused": self.paused,
             "total_frames": self.n_frames,
-            "circuit_length_m": self.circuit_length_m,
-            "driver_colors": hex_driver_colors,
-            "has_rc_data": bool(self.race_control_messages),
-            "race_control_events": rc_events,
             "session_data": {
                 "time": time_str,
                 "time_s": float(t),
@@ -343,23 +353,41 @@ class F1RaceReplayWindow(arcade.Window):
             }
         }
 
-        # Send every ~2s so reconnecting clients receive geometry without special handling
-        if hasattr(self, 'plot_x_ref') and int(self.frame_index) % 120 == 0:
-            payload["track_geometry"] = {
-                "x": self.plot_x_ref.tolist(),
-                "y": self.plot_y_ref.tolist(),
-                "x_inner": self.x_inner.tolist(),
-                "y_inner": self.y_inner.tolist(),
-                "x_outer": self.x_outer.tolist(),
-                "y_outer": self.y_outer.tolist(),
-                "rotation_deg": self.circuit_rotation,
-            }
+        if include_slow:
+            # Race control events up to the current time; windows de-duplicate them.
+            rc_events = []
+            if current_frame and self.race_control_messages:
+                frame_time = current_frame["t"]
+                for msg in self.race_control_messages:
+                    if msg["time"] <= frame_time:
+                        rc_events.append(msg)
+                    else:
+                        break  # list is sorted, nothing further will match
 
-        # Send pre-computed data continuously. It's just a Python dictionary reference 
-        # (O(1) memory overhead in local publish/subscribe) and ensures windows 
-        # opened after the race has finished still receive the data.
-        payload["lap_times"] = self._precomputed_lap_times
-        payload["status_laps"] = self._precomputed_status_laps
+            if getattr(self, '_hex_driver_colors', None) is None:
+                self._hex_driver_colors = {
+                    code: "#{:02X}{:02X}{:02X}".format(*rgb)
+                    for code, rgb in self.driver_colors.items()
+                }
+            if getattr(self, '_track_geometry_payload', None) is None and hasattr(self, 'plot_x_ref'):
+                self._track_geometry_payload = {
+                    "x": self.plot_x_ref.tolist(),
+                    "y": self.plot_y_ref.tolist(),
+                    "x_inner": self.x_inner.tolist(),
+                    "y_inner": self.y_inner.tolist(),
+                    "x_outer": self.x_outer.tolist(),
+                    "y_outer": self.y_outer.tolist(),
+                    "rotation_deg": self.circuit_rotation,
+                }
+
+            payload["circuit_length_m"] = self.circuit_length_m
+            payload["driver_colors"] = self._hex_driver_colors
+            payload["has_rc_data"] = bool(self.race_control_messages)
+            payload["race_control_events"] = rc_events
+            if getattr(self, '_track_geometry_payload', None) is not None:
+                payload["track_geometry"] = self._track_geometry_payload
+            payload["lap_times"] = self._precomputed_lap_times
+            payload["status_laps"] = self._precomputed_status_laps
 
         self.telemetry_stream.broadcast(payload)
 
@@ -1627,8 +1655,8 @@ class F1RaceReplayWindow(arcade.Window):
         self.drivers_champ_comp.update(current_lap)
         self.constructors_champ_comp.update(current_lap)
             
-        # Broadcast telemetry state during playback
-        self._broadcast_telemetry_state()
+        # Broadcast telemetry state during playback (rate-limited)
+        self._broadcast_telemetry_state(throttle=True)
 
     def on_key_press(self, symbol: int, modifiers: int):
         # Allow ESC to close window at any time

@@ -214,6 +214,7 @@ class RaceControlFeedWindow(PitWallWindow):
         frame_idx = data.get("frame_index", -1)
         if frame_idx >= 0 and self._last_frame_index >= 0 and frame_idx < self._last_frame_index:
             self._seen_hashes.clear()
+            self._processed_events = 0
             self._text_browser.clear()
             self._set_state("init")
         self._last_frame_index = frame_idx
@@ -227,8 +228,12 @@ class RaceControlFeedWindow(PitWallWindow):
                 self._set_state("no_data")
 
         # Process race control events
+        # The list is time-sorted and append-only during playback, so only new
+        # entries need processing.
         events = data.get("race_control_events", [])
-        for event in events:
+        start = min(getattr(self, "_processed_events", 0), len(events))
+        self._processed_events = len(events)
+        for event in events[start:]:
             event_hash = f"{event['time']}|{event['message']}"
             if event_hash in self._seen_hashes:
                 continue

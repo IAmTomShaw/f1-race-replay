@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QComboBox
 )
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QFont
 
 import matplotlib
@@ -131,6 +132,20 @@ class DriverTelemetryWindow(PitWallWindow):
         root_layout.addWidget(self._canvas)
 
         self._apply_xmode_labels()
+
+        self._redraw_dirty = False
+        self._redraw_timer = QTimer(self)
+        self._redraw_timer.setInterval(80)
+        self._redraw_timer.timeout.connect(self._flush_redraw)
+        self._redraw_timer.start()
+
+    def _flush_redraw(self):
+        if not self._redraw_dirty:
+            return
+        self._redraw_dirty = False
+        selected = self.driver_combo.currentText()
+        if selected:
+            self._redraw(selected)
 
     # ── X-axis mode helpers ───────────────────────────────────────────────
 
@@ -298,9 +313,8 @@ class DriverTelemetryWindow(PitWallWindow):
         for code, driver in drivers.items():
             self._append_sample(code, driver, session_t)
 
-        selected = self.driver_combo.currentText()
-        if selected:
-            self._redraw(selected)
+        # Redraws are coalesced by a timer; matplotlib is too slow to redraw per message
+        self._redraw_dirty = True
 
     def on_connection_status_changed(self, status):
         if status != "Connected":

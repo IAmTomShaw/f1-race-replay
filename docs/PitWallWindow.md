@@ -117,6 +117,10 @@ def setup_ui(self):
     self.status_bar.addPermanentWidget(my_status)
 ```
 
+### Stream Rate & Cached Fields
+
+To keep the replay smooth with many windows open, the stream is rate-limited (~30 messages/s). Large, rarely changing fields (`lap_times`, `status_laps`, `track_geometry`, `driver_colors`, `circuit_length_m`, `has_rc_data`, `race_control_events`) are sent about once per second and on connect, and `TelemetryStreamClient` merges the cached values into every `data` dict, so `on_telemetry_data` still sees them. Slow consumers may skip intermediate messages, so don't rely on receiving every frame.
+
 ### Automatic Cleanup
 
 The base class handles proper cleanup when the window closes, ensuring the telemetry client is stopped and resources are released.
