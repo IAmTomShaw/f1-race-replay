@@ -1,4 +1,5 @@
 import os
+import threading
 import time
 import arcade
 import numpy as np
@@ -218,6 +219,12 @@ class F1RaceReplayWindow(arcade.Window):
         self._ref_seg_len = diffs
         self._ref_cumdist = np.concatenate(([0.0], np.cumsum(diffs)))
         self._ref_total_length = float(self._ref_cumdist[-1]) if len(self._ref_cumdist) > 0 else 0.0
+
+        # Minisector times need the reference lap, so they start here rather
+        # than in _compute_lap_times. A full race takes several seconds, so
+        # they run in the background and are attached in on_update.
+        self._pending_minisectors = None
+        self._start_minisector_computation(frames, self._ref_xs, self._ref_ys)
 
         # Pre-calculate interpolated world points ONCE (optimization)
         self.world_inner_points = self._interpolate_points(self.x_inner, self.y_inner)
@@ -1200,6 +1207,49 @@ class F1RaceReplayWindow(arcade.Window):
                 })
         return result
 
+    def _start_minisector_computation(self, frames, ref_xs, ref_ys):
+        if not frames or not self._precomputed_lap_times:
+            return
+
+        def work():
+            try:
+                from src.lib.minisectors import compute_minisectors_from_frames
+                started = time.perf_counter()
+                result = compute_minisectors_from_frames(frames, ref_xs, ref_ys)
+                print(f"Minisectors computed in {time.perf_counter() - started:.1f}s")
+                self._pending_minisectors = result
+            except Exception as e:
+                print(f"Minisector computation failed, Minisectors insight disabled: {e}")
+
+        threading.Thread(target=work, name="minisectors", daemon=True).start()
+
+    def _apply_pending_minisectors(self):
+        # Runs on the main thread, so lap entries never change while the
+        # stream is serialising them.
+        pending = self._pending_minisectors
+        if pending is None:
+            return
+        self._pending_minisectors = None
+        self._attach_minisectors(self._precomputed_lap_times, pending)
+
+    @staticmethod
+    def _attach_minisectors(lap_times, minisectors):
+        """
+        Add a ``minisectors_s`` list to every lap entry that has minisector
+        data. ``minisectors`` is {code: {lap: [seconds or None, ...]}} from
+        src/lib/minisectors.py. Returns how many lap entries were updated.
+        """
+        attached = 0
+        for code, entries in (lap_times or {}).items():
+            by_lap = minisectors.get(code, {})
+            for entry in entries:
+                lap = entry.get("lap")
+                times = by_lap.get(int(lap)) if isinstance(lap, (int, float)) else None
+                if times is not None:
+                    entry["minisectors_s"] = times
+                    attached += 1
+        return attached
+
     def _interpolate_points(self, xs, ys, interp_points=2000):
         t_old = np.linspace(0, 1, len(xs))
         t_new = np.linspace(0, 1, interp_points)
@@ -1630,6 +1680,7 @@ class F1RaceReplayWindow(arcade.Window):
         self.progress_bar_comp.draw_overlays(self)
                     
     def on_update(self, delta_time: float):
+        self._apply_pending_minisectors()
         self.race_controls_comp.on_update(delta_time)
         
         seek_speed = 3.0 * max(1.0, self.playback_speed) # Multiplier for seeking speed, scales with current playback speed
