@@ -4,17 +4,30 @@ race_replay = pytest.importorskip("src.interfaces.race_replay")
 minisectors_window = pytest.importorskip("src.insights.minisectors_window")
 
 
-def test_attach_minisectors_adds_times_to_matching_laps():
+def test_merge_minisectors_joins_times_onto_matching_laps():
     lap_times = {
-        "VER": [{"lap": 1}, {"lap": 2}, {"lap": None}],
+        "VER": [{"lap": 1, "time_s": 90}, {"lap": 2, "time_s": 180}, {"lap": None}],
         "HAM": [{"lap": 1}],
     }
-    minis = {"VER": {2: [10.0, 11.0]}, "LEC": {1: [9.0, 9.0]}}
-    attached = race_replay.F1RaceReplayWindow._attach_minisectors(lap_times, minis)
-    assert attached == 1
-    assert lap_times["VER"][1]["minisectors_s"] == [10.0, 11.0]
-    assert "minisectors_s" not in lap_times["VER"][0]
-    assert "minisectors_s" not in lap_times["HAM"][0]
+    # After JSON, lap keys are strings
+    minis = {"VER": {"2": [10.0, 11.0]}, "LEC": {"1": [9.0, 9.0]}}
+    merged = minisectors_window.merge_minisectors(lap_times, minis)
+    assert merged == {"VER": {2: {"lap": 2, "time_s": 180, "minisectors_s": [10.0, 11.0]}}}
+    # The lap_times entries themselves are left alone
+    assert "minisectors_s" not in lap_times["VER"][1]
+
+
+def test_merge_minisectors_accepts_int_keys_and_applies_visibility():
+    lap_times = {"VER": [{"lap": 1}, {"lap": 2}]}
+    minis = {"VER": {1: [1.0], 2: [2.0]}}
+    merged = minisectors_window.merge_minisectors(
+        lap_times, minis, is_visible=lambda e: e["lap"] < 2
+    )
+    assert list(merged["VER"]) == [1]
+
+
+def test_merge_minisectors_before_data_arrives():
+    assert minisectors_window.merge_minisectors({"VER": [{"lap": 1}]}, None) == {}
 
 
 def test_compare_minisectors():

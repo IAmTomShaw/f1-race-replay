@@ -16,6 +16,12 @@ SLOW_KEYS = (
   "circuit_length_m", "has_rc_data", "race_control_events",
 )
 _SLOW_PREFIX = b'{"slow_only": true'
+
+# Keys that are only sent to windows that ask for them, because most windows
+# never use them. A window asks by passing ``wants`` to TelemetryStreamClient,
+# which sends one {"want": [...]} line after connecting. They are sent once
+# when published (and on request), not with the periodic slow state.
+ON_REQUEST_KEYS = ("minisectors",)
 _MAX_EMIT_HZ = 30.0
 
 
@@ -23,35 +29,74 @@ class _ClientChannel:
   # Per-client sender. Holds only the latest tick and latest slow state, so a slow
   # consumer drops stale frames instead of blocking the replay (render) thread.
 
-  def __init__(self, sock, on_close):
+  def __init__(self, sock, on_close, on_want=None):
     self.sock = sock
     self.on_close = on_close
+    self.on_want = on_want
+    self.wants = set()
     self.cond = threading.Condition()
     self.tick = None
     self.slow = None
+    self.extras = []  # on-request messages; never dropped, unlike ticks
     self.closed = False
     self.sock.settimeout(5.0)
     threading.Thread(target=self._run, daemon=True).start()
+    threading.Thread(target=self._read_requests, daemon=True).start()
 
-  def push(self, tick=None, slow=None):
+  def push(self, tick=None, slow=None, extra=None):
     with self.cond:
       if slow is not None:
         self.slow = slow
       if tick is not None:
         self.tick = tick
+      if extra is not None:
+        self.extras.append(extra)
       self.cond.notify()
+
+  def _read_requests(self):
+    # Clients may send {"want": [...]} lines to ask for ON_REQUEST_KEYS.
+    buffer = b""
+    while not self.closed:
+      try:
+        chunk = self.sock.recv(4096)
+      except socket.timeout:
+        continue
+      except OSError:
+        return
+      if not chunk:
+        return
+      buffer += chunk
+      if len(buffer) > 65536:  # nothing legitimate is this long
+        return
+      *lines, buffer = buffer.split(b"\n")
+      for line in lines:
+        try:
+          msg = json.loads(line)
+        except ValueError:
+          continue
+        wanted = msg.get("want") if isinstance(msg, dict) else None
+        if not isinstance(wanted, list):
+          continue
+        keys = {k for k in wanted if k in ON_REQUEST_KEYS} - self.wants
+        if keys:
+          self.wants |= keys
+          if self.on_want:
+            self.on_want(self, keys)
 
   def _run(self):
     try:
       while True:
         with self.cond:
-          while not self.closed and self.tick is None and self.slow is None:
+          while not self.closed and self.tick is None and self.slow is None and not self.extras:
             self.cond.wait()
           if self.closed:
             return
-          slow, tick = self.slow, self.tick
+          slow, tick, extras = self.slow, self.tick, self.extras
           self.slow = self.tick = None
+          self.extras = []
         # Slow state is sent first so ticks always find their cached values
+        for extra in extras:
+          self.sock.sendall(extra)
         if slow is not None:
           self.sock.sendall(slow)
         if tick is not None:
@@ -88,6 +133,9 @@ class TelemetryStreamServer:
     self.running = False
     self._slow_state = {}
     self._slow_bytes = None
+    self._on_request_bytes = {}  # key -> encoded slow message, once published
+    self._requested = set()
+    self._request_handlers = {}
 
   def start(self):
     self.server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -101,7 +149,7 @@ class TelemetryStreamServer:
       try:
         client_socket, addr = self.server_socket.accept()
         print(f"Client connected from {addr}")
-        channel = _ClientChannel(client_socket, self._remove_client)
+        channel = _ClientChannel(client_socket, self._remove_client, self._on_want)
         with self.clients_lock:
           self.clients.append(channel)
           slow = self._slow_bytes
@@ -119,6 +167,42 @@ class TelemetryStreamServer:
         self.clients.remove(channel)
       except ValueError:
         pass
+
+  def _on_want(self, channel, keys):
+    # Runs on the channel's reader thread.
+    with self.clients_lock:
+      first_time = keys - self._requested
+      self._requested |= keys
+      ready = [self._on_request_bytes[k] for k in keys if k in self._on_request_bytes]
+      handlers = [self._request_handlers[k] for k in first_time if k in self._request_handlers]
+    for data in ready:
+      channel.push(extra=data)
+    for handler in handlers:
+      handler()
+
+  def on_first_request(self, key, handler):
+    """Call ``handler()`` the first time any client asks for ``key``.
+
+    Lets the replay skip work nobody needs. If a client already asked,
+    the handler runs right away. It runs on a background thread.
+    """
+    with self.clients_lock:
+      self._request_handlers[key] = handler
+      already = key in self._requested
+    if already:
+      handler()
+
+  def publish_on_request(self, key, value):
+    """Send ``value`` under ``key`` to every client that asked for it, now
+    and on later requests. ``key`` must be in ON_REQUEST_KEYS."""
+    if key not in ON_REQUEST_KEYS:
+      raise ValueError(f"{key!r} is not an on-request key")
+    data = (json.dumps({"slow_only": True, key: value}) + "\n").encode('utf-8')
+    with self.clients_lock:
+      self._on_request_bytes[key] = data
+      targets = [c for c in self.clients if key in c.wants]
+    for channel in targets:
+      channel.push(extra=data)
 
   def needs_slow_state(self):
     # True when no slow state has been published yet (e.g. before the first broadcast).
@@ -161,10 +245,11 @@ class TelemetryStreamClient(QThread):
   connection_status = Signal(str)
   error_occurred = Signal(str) 
   
-  def __init__(self, host='localhost', port=9999):
+  def __init__(self, host='localhost', port=9999, wants=()):
     super().__init__()
     self.host = host
     self.port = port
+    self.wants = [k for k in wants if k in ON_REQUEST_KEYS]
     self.socket = None
     self.connected = False
     self.running = False
@@ -198,6 +283,8 @@ class TelemetryStreamClient(QThread):
     
     try:
       self.socket.connect((self.host, self.port))
+      if self.wants:
+        self.socket.sendall((json.dumps({"want": self.wants}) + "\n").encode('utf-8'))
       self.connected = True
       self.connection_status.emit("Connected")
     except socket.timeout:

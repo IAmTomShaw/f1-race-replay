@@ -9,8 +9,10 @@ faster through each slice, and a strip underneath shows the gap per slice.
 the laps the replay has reached, leaving out lap 1 and pit in/out laps.
 Like the Sector Times window, nothing is shown before the replay reaches it.
 
-Minisector times come from the ``minisectors_s`` field of each lap entry in
-the ``lap_times`` payload (see src/lib/minisectors.py).
+Minisector times are not part of the regular stream. This window asks for
+the ``minisectors`` key when it connects, and the replay computes them the
+first time any window asks (see src/lib/minisectors.py). The payload is
+{code: {lap: [seconds or None, ...]}}, with laps as strings after JSON.
 """
 
 import math
@@ -33,6 +35,31 @@ _LEVEL = "#9a9a9a"
 _TRACK_UNDERLAY = QColor("#1f1f1f")
 
 BEST_SO_FAR = "Best so far"
+
+
+def merge_minisectors(lap_times, minisectors, is_visible=lambda entry: True):
+    """
+    Join the ``minisectors`` payload onto ``lap_times`` entries.
+
+    Returns {code: {lap: entry}} for laps that pass ``is_visible`` and have
+    minisector times, where each entry is a copy of the lap_times entry with
+    a ``minisectors_s`` list added. Lap keys may be ints or (after JSON)
+    strings.
+    """
+    visible = {}
+    for code, entries in (lap_times or {}).items():
+        by_lap = (minisectors or {}).get(code) or {}
+        if not by_lap:
+            continue
+        for entry in entries:
+            lap = entry.get("lap")
+            if not isinstance(lap, (int, float)):
+                continue
+            lap = int(lap)
+            times = by_lap.get(str(lap), by_lap.get(lap))
+            if times and is_visible(entry):
+                visible.setdefault(code, {})[lap] = {**entry, "minisectors_s": times}
+    return visible
 
 
 def _format_delta(seconds):
@@ -214,8 +241,11 @@ class MinisectorsWindow(PitWallWindow):
     # and _leader_lap, which this class keeps up to date too.
     _entry_visible = SectorTimesWindow._entry_visible
 
+    STREAM_WANTS = ("minisectors",)
+
     def __init__(self):
         self._lap_times = {}
+        self._minisectors = None  # None until the replay has sent them
         self._colours = {}
         self._known_drivers = []
         self._current_time_s = None
@@ -309,12 +339,16 @@ class MinisectorsWindow(PitWallWindow):
 
         if data.get("lap_times"):
             self._lap_times = data["lap_times"]
+        if isinstance(data.get("minisectors"), dict):
+            self._minisectors = data["minisectors"]
         if not self._lap_times:
             return
 
         self._refresh_drivers()
         visible = self._visible_minisector_laps()
-        signature = tuple(sorted((code, lap) for code, laps in visible.items() for lap in laps))
+        signature = (self._minisectors is None,) + tuple(
+            sorted((code, lap) for code, laps in visible.items() for lap in laps)
+        )
         if signature != self._last_signature:
             self._last_signature = signature
             self._refresh_laps(visible)
@@ -323,13 +357,9 @@ class MinisectorsWindow(PitWallWindow):
     # ------------------------------------------------------------- helpers
 
     def _visible_minisector_laps(self):
-        """{code: {lap: entry}} for revealed laps that have minisector data."""
-        visible = {}
-        for code, entries in self._lap_times.items():
-            for entry in entries:
-                if entry.get("minisectors_s") and entry.get("lap") is not None and self._entry_visible(entry):
-                    visible.setdefault(code, {})[int(entry["lap"])] = entry
-        return visible
+        """{code: {lap: entry}} for revealed laps that have minisector data.
+        Each entry is a copy of the lap_times entry with ``minisectors_s``."""
+        return merge_minisectors(self._lap_times, self._minisectors, self._entry_visible)
 
     def _refresh_drivers(self):
         incoming = sorted(self._lap_times.keys())
@@ -391,6 +421,12 @@ class MinisectorsWindow(PitWallWindow):
         a, b = self._combo_a.currentText(), self._combo_b.currentText()
         lap_choice = self._combo_lap.currentText() or BEST_SO_FAR
         if not a or not b:
+            return
+        if self._minisectors is None:
+            self._summary.setText("Computing minisectors… (a few seconds for a full race)")
+            return
+        if not self._minisectors:
+            self._summary.setText("Minisector times aren't available for this session.")
             return
 
         colour_a = self._colours.get(a, "#FFFFFF")

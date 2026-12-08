@@ -4,6 +4,10 @@ from src.services.stream import TelemetryStreamClient
 
 
 class PitWallWindow(QMainWindow):
+    # Optional stream keys this window needs (see ON_REQUEST_KEYS in
+    # src/services/stream.py). They are only sent to windows that list them.
+    STREAM_WANTS = ()
+
     def __init__(self):
         super().__init__()
         
@@ -14,7 +18,7 @@ class PitWallWindow(QMainWindow):
         self.message_count = 0
         
         # Initialize telemetry client
-        self.client = TelemetryStreamClient()
+        self.client = TelemetryStreamClient(wants=self.STREAM_WANTS)
         self.client.data_received.connect(self._handle_data_received)
         self.client.connection_status.connect(self._handle_connection_status)
         self.client.error_occurred.connect(self._handle_error)
