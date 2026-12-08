@@ -1,4 +1,5 @@
 import os
+import threading
 import time
 import arcade
 import numpy as np
@@ -218,6 +219,16 @@ class F1RaceReplayWindow(arcade.Window):
         self._ref_seg_len = diffs
         self._ref_cumdist = np.concatenate(([0.0], np.cumsum(diffs)))
         self._ref_total_length = float(self._ref_cumdist[-1]) if len(self._ref_cumdist) > 0 else 0.0
+
+        # Minisector times need the reference lap, so they are set up here
+        # rather than in _compute_lap_times. A full race takes several
+        # seconds and most people never open the Minisectors window, so they
+        # are only computed (in the background) once a window asks for them.
+        if self.telemetry_stream:
+            self.telemetry_stream.on_first_request(
+                "minisectors",
+                lambda: self._start_minisector_computation(frames, self._ref_xs, self._ref_ys),
+            )
 
         # Pre-calculate interpolated world points ONCE (optimization)
         self.world_inner_points = self._interpolate_points(self.x_inner, self.y_inner)
@@ -1199,6 +1210,27 @@ class F1RaceReplayWindow(arcade.Window):
                     "end_lap": end_lap,
                 })
         return result
+
+    def _start_minisector_computation(self, frames, ref_xs, ref_ys):
+        """Compute minisector times in the background and publish them to the
+        windows that asked, as {code: {lap: [seconds or None, ...]}}."""
+        stream = self.telemetry_stream
+
+        def work():
+            result = {}
+            try:
+                if frames:
+                    from src.lib.minisectors import compute_minisectors_from_frames
+                    started = time.perf_counter()
+                    result = compute_minisectors_from_frames(frames, ref_xs, ref_ys)
+                    print(f"Minisectors computed in {time.perf_counter() - started:.1f}s")
+            except Exception as e:
+                print(f"Minisector computation failed, Minisectors insight disabled: {e}")
+            # Published even when empty, so the window can stop waiting.
+            if stream:
+                stream.publish_on_request("minisectors", result)
+
+        threading.Thread(target=work, name="minisectors", daemon=True).start()
 
     def _interpolate_points(self, xs, ys, interp_points=2000):
         t_old = np.linspace(0, 1, len(xs))

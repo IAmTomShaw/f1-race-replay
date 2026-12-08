@@ -80,6 +80,7 @@ class InsightsMenu(QMainWindow):
             [
                 ("Lap Time & Gap Evolution", "Lap time and gap trends per driver", self.launch_lap_time_chart),
                 ("Sector Times", "Per-lap sector breakdown with session & personal bests", self.launch_sector_times),
+                ("Minisectors", "Two drivers compared through 25 slices of the lap", self.launch_minisectors),
             ]
         ))
         
@@ -253,6 +254,13 @@ class InsightsMenu(QMainWindow):
         print("🚀 Launching: Sector Times")
         from src.insights.sector_times_window import SectorTimesWindow
         window = SectorTimesWindow()
+        window.show()
+        self.opened_windows.append(window)
+
+    def launch_minisectors(self):
+        print("🚀 Launching: Minisectors")
+        from src.insights.minisectors_window import MinisectorsWindow
+        window = MinisectorsWindow()
         window.show()
         self.opened_windows.append(window)
     

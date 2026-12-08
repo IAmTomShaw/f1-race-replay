@@ -228,6 +228,7 @@ f1-race-replay/
 │   ├── insights/                 # Insight windows fed by the telemetry stream
 │   │   ├── driver_telemetry_window.py
 │   │   ├── lap_time_chart_window.py
+│   │   ├── minisectors_window.py
 │   │   ├── race_control_feed_window.py
 │   │   ├── sector_times_window.py
 │   │   ├── track_position_window.py
@@ -239,6 +240,7 @@ f1-race-replay/
 │   ├── cli/
 │   │   └── race_selection.py     # CLI menu (python main.py --cli)
 │   └── lib/                      # Small helpers
+│       ├── minisectors.py        # Minisector timing from replay frames
 │       ├── season.py             # Current season detection
 │       ├── sectors.py            # Sector time analysis helpers
 │       ├── settings.py           # Persistent application settings
