@@ -5,14 +5,6 @@ import time
 from src.services.stream import SLOW_KEYS, TelemetryStreamServer
 
 
-def _read_lines(sock, count, timeout=3.0):
-    sock.settimeout(timeout)
-    buf = b""
-    while buf.count(b"\n") < count:
-        buf += sock.recv(65536)
-    return [json.loads(l) for l in buf.split(b"\n") if l][:count]
-
-
 def _free_port():
     with socket.socket() as s:
         s.bind(("localhost", 0))
@@ -24,16 +16,16 @@ def test_slow_keys_split_from_ticks_and_replayed_to_new_clients():
     server.start()
     try:
         server.broadcast({"frame_index": 1, "lap_times": {"VER": []}})
-        client = socket.create_connection(("localhost", server.port))
-        # A late-joining client gets the cached slow state first
-        slow = _read_lines(client, 1)[0]
-        assert slow["slow_only"] is True and slow["lap_times"] == {"VER": []}
+        server.broadcast({"frame_index": 2, "is_paused": True})
+        with socket.create_connection(("localhost", server.port), timeout=3) as client:
+            with client.makefile() as stream:
+                assert json.loads(stream.readline()) == {"slow_only": True, "lap_times": {"VER": []}}
+                assert json.loads(stream.readline()) == {"frame_index": 2, "is_paused": True}
 
-        server.broadcast({"frame_index": 2})
-        tick = _read_lines(client, 1)[0]
-        assert tick == {"frame_index": 2}
-        assert not set(SLOW_KEYS) & set(tick)
-        client.close()
+                server.broadcast({"frame_index": 0, "is_paused": True})
+                tick = json.loads(stream.readline())
+                assert tick == {"frame_index": 0, "is_paused": True}
+                assert not set(SLOW_KEYS) & set(tick)
     finally:
         server.stop()
 

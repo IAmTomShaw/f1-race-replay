@@ -1778,6 +1778,7 @@ class F1RaceReplayWindow(arcade.Window):
             self.race_controls_comp.flash_button('forward')
 
         if self.paused:
+            self._broadcast_telemetry_state(throttle=True)
             return
 
         self.frame_index += delta_time * FPS * self.playback_speed
@@ -1886,23 +1887,28 @@ class F1RaceReplayWindow(arcade.Window):
         if symbol == arcade.key.RIGHT:
             self.is_forwarding = False
             self.paused = self.was_paused_before_hold
+            self._broadcast_telemetry_state()
         elif symbol == arcade.key.LEFT:
             self.is_rewinding = False
             self.paused = self.was_paused_before_hold
+            self._broadcast_telemetry_state()
 
     def on_mouse_release(self, x: float, y: float, button: int, modifiers: int):
         if self.is_forwarding or self.is_rewinding:
             self.is_forwarding = False
             self.is_rewinding = False
             self.paused = self.was_paused_before_hold
+            self._broadcast_telemetry_state()
 
     def on_mouse_press(self, x: float, y: float, button: int, modifiers: int):
         # forward to components; stop at first that handled it
         if self.controls_popup_comp.on_mouse_press(self, x, y, button, modifiers):
             return
         if self.race_controls_comp.on_mouse_press(self, x, y, button, modifiers):
+            self._broadcast_telemetry_state()
             return
         if self.progress_bar_comp.on_mouse_press(self, x, y, button, modifiers):
+            self._broadcast_telemetry_state()
             return
         if self.leaderboard_comp.on_mouse_press(self, x, y, button, modifiers):
             if self.selected_driver:
