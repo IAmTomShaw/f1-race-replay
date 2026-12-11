@@ -221,6 +221,8 @@ class InsightsMenu(QMainWindow):
         print("🚀 Launching: Race Position Chart")
         from src.insights.race_position_chart_window import RacePositionChartWindow
         window = RacePositionChartWindow()
+        window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        window.destroyed.connect(lambda: self.opened_windows.remove(window))
         window.show()
         self.opened_windows.append(window)
 
