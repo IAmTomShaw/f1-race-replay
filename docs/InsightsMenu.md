@@ -9,6 +9,34 @@ The Insights Menu is a PySide6 window that launches automatically when the race 
 ### Active Insights
 - **Example Insight Window** - A working example demonstrating the PitWallWindow pattern
 - **Telemetry Stream Viewer** - View raw telemetry data in real-time
+- **Race Position Chart** - Compare drivers' positions at the end of each completed lap.
+
+### Race Position Chart
+
+Open **Race Analysis > Race Position Chart** at any point in a race replay, even
+when paused. Lap 0 shows the grid. A first observed position can stand in for
+a missing grid slot, but does not count towards grid-based gains. Each trace
+advances on that driver's lap completion. A hollow endpoint marks the last
+recorded position once a retirement is visible.
+
+Click legend entries to compare drivers. Up to four selections show a comparison
+HUD. Tyre markers show compound, and crosses show pit visits, including passages
+without tyre changes. Shaded bands mark completed SC, VSC and red-flag laps.
+
+**Summary** opens a live sortable table. Positive deltas indicate positions gained.
+Best and worst exclude the grid. Click outside the table or press Esc to close it.
+
+**Analysis** counts completed laps in P1 and averages recorded lap-end positions.
+Max gain and loss compare consecutive crossings, including lap 1 against an
+official grid slot. Stint +/- compares the first and latest recorded crossings
+of the latest FastF1 stint, not the pit entry. Last pit +/- compares the lap
+before a pit visit with the following lap, using the latest complete pair.
+Hover over the changes for lap references and earlier stints or visits.
+Positive means places gained. These changes include all race events, not just
+overtakes or time lost in the pits. Missing comparisons display a dash.
+
+Scroll or pinch to zoom, drag to pan, and use Undo, Redo or Reset to change views.
+Press I for the legend, Shift+I for the HUD or H for help.
 
 ## Usage
 

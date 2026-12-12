@@ -12,7 +12,7 @@ from PySide6.QtCore import QThread, Signal
 # separate "slow" message instead of repeating them in every per-frame message, and
 # the client merges the cached values back into each emitted dict.
 SLOW_KEYS = (
-  "lap_times", "status_laps", "track_geometry", "driver_colors",
+  "lap_times", "lap_positions", "status_laps", "track_geometry", "driver_colors",
   "circuit_length_m", "has_rc_data", "race_control_events",
 )
 _SLOW_PREFIX = b'{"slow_only": true'
@@ -88,6 +88,7 @@ class TelemetryStreamServer:
     self.running = False
     self._slow_state = {}
     self._slow_bytes = None
+    self._latest_tick = None
 
   def start(self):
     self.server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -103,11 +104,8 @@ class TelemetryStreamServer:
         print(f"Client connected from {addr}")
         channel = _ClientChannel(client_socket, self._remove_client)
         with self.clients_lock:
+          channel.push(slow=self._slow_bytes, tick=self._latest_tick)
           self.clients.append(channel)
-          slow = self._slow_bytes
-        # Newly connected windows immediately receive the latest slow state
-        if slow is not None:
-          channel.push(slow=slow)
       except Exception as e:
         if self.running:
           print(f"Error accepting client: {e}")
@@ -132,13 +130,16 @@ class TelemetryStreamServer:
     if slow_part:
       self._slow_state.update(slow_part)
       slow_bytes = (json.dumps({"slow_only": True, **self._slow_state}) + "\n").encode('utf-8')
-      self._slow_bytes = slow_bytes
 
     tick_part = {k: v for k, v in data.items() if k not in SLOW_KEYS}
     if tick_part:
       tick = (json.dumps(tick_part) + "\n").encode('utf-8')
 
     with self.clients_lock:
+      if slow_bytes is not None:
+        self._slow_bytes = slow_bytes
+      if tick is not None:
+        self._latest_tick = tick
       clients_copy = list(self.clients)
     for channel in clients_copy:
       channel.push(tick=tick, slow=slow_bytes)

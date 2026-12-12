@@ -80,6 +80,7 @@ class InsightsMenu(QMainWindow):
             [
                 ("Lap Time & Gap Evolution", "Lap time and gap trends per driver", self.launch_lap_time_chart),
                 ("Sector Times", "Per-lap sector breakdown with session & personal bests", self.launch_sector_times),
+                ("Race Position Chart", "Driver positions at the end of each lap", self.launch_race_position_chart),
             ]
         ))
         
@@ -213,6 +214,15 @@ class InsightsMenu(QMainWindow):
         print("🚀 Launching: Lap Time & Gap Evolution")
         from src.insights.lap_time_chart_window import LapTimeChartWindow
         window = LapTimeChartWindow()
+        window.show()
+        self.opened_windows.append(window)
+
+    def launch_race_position_chart(self):
+        print("🚀 Launching: Race Position Chart")
+        from src.insights.race_position_chart_window import RacePositionChartWindow
+        window = RacePositionChartWindow()
+        window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        window.destroyed.connect(lambda: self.opened_windows.remove(window))
         window.show()
         self.opened_windows.append(window)
 
