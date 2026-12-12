@@ -1730,7 +1730,47 @@ class RacePositionChartWindow(LapChartWindow):
             self._refresh_hover_from_cursor()
         if rebuild:
             self._axes_cache = None
-        self._canvas.draw_idle()
+        if not self._paint_live_chart():
+            self._canvas.draw_idle()
+
+    def _paint_live_chart(self):
+        # In focus mode faded traces sit behind the grid, so painting all
+        # traces over cached axes would change their appearance.
+        canvas, ax = self._canvas, self._ax
+        if (self._focused_drivers or not self._overlay_blit.enabled
+                or self._resize_active or not canvas.isVisible()):
+            return False
+        key = (self._fig.dpi, self._fig.bbox.bounds, ax.bbox.bounds,
+               ax.get_xlim(), ax.get_ylim(), self._home_ylim)
+        # Preserve Matplotlib's stable z-order, including spines and legend.
+        foreground = sorted(
+            (a for a in ax.get_children() if a.get_visible()
+             and not a.get_animated() and a.get_zorder() >= 2),
+            key=lambda a: a.get_zorder(),
+        )
+        try:
+            if self._axes_cache is None or self._axes_cache[0] != key:
+                # Draw only the static layer into Agg, never present it alone.
+                for artist in foreground:
+                    artist.set_animated(True)
+                try:
+                    renderer = canvas.get_renderer()
+                    renderer.clear()
+                    self._fig.draw(renderer)
+                    self._axes_cache = (key, canvas.copy_from_bbox(self._fig.bbox))
+                finally:
+                    for artist in foreground:
+                        artist.set_animated(False)
+            canvas.restore_region(self._axes_cache[1])
+            for artist in foreground:
+                ax.draw_artist(artist)
+            self._overlay_blit.capture()
+            canvas.update()
+            return True
+        except (AttributeError, RuntimeError, ValueError, TypeError):
+            self._axes_cache = None
+            self._overlay_reset()
+            return False
 
     def _create_chart_overlays(self, hud_handles, hud_labels):
         ax = self._ax
