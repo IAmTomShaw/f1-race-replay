@@ -229,8 +229,10 @@ class RaceControlFeedWindow(PitWallWindow):
 
         # Process race control events
         # The list is time-sorted and append-only during playback, so only new
-        # entries need processing.
-        events = data.get("race_control_events", [])
+        # entries need processing. It is only re-sent about once a second, so right
+        # after a rewind it can still hold messages from later in the race.
+        now_s = session_data.get("time_s", math.inf)
+        events = [e for e in data.get("race_control_events", []) if e["time"] <= now_s]
         start = min(getattr(self, "_processed_events", 0), len(events))
         self._processed_events = len(events)
         for event in events[start:]:
