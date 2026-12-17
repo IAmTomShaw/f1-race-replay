@@ -10,6 +10,7 @@ The Insights Menu is a PySide6 window that launches automatically when the race 
 - **Example Insight Window** - A working example demonstrating the PitWallWindow pattern
 - **Telemetry Stream Viewer** - View raw telemetry data in real-time
 - **Race Position Chart** - Compare drivers' positions at the end of each completed lap.
+- **Overtake Counter** - Count on-track passes per driver, and see who passed whom on which lap.
 
 ### Race Position Chart
 
@@ -37,6 +38,25 @@ overtakes or time lost in the pits. Missing comparisons display a dash.
 
 Scroll or pinch to zoom, drag to pan, and use Undo, Redo or Reset to change views.
 Press I for the legend, Shift+I for the HUD or H for help.
+
+### Overtake Counter
+
+Open **Race Analysis > Overtake Counter** during a race replay. It compares the
+same lap-end positions as the Race Position Chart: a driver passes another on
+lap N when they were behind at the end of lap N - 1 and ahead at the end of
+lap N. A pass shows once both drivers have crossed the line, and rewinding
+takes it away again.
+
+Places that change hands through the pits, a retirement or a lap under a safety
+car, VSC or red flag are not counted: a swap is skipped when either driver was
+on an in-lap, out-lap or their last lap, or when the lap ran under one of those
+flags. Flag periods are in leader laps, so lapped drivers are matched by lap
+number. Because positions are only known at the line, two swaps between the
+same drivers within one lap cancel out.
+
+The table shows passes made and suffered, the net, and **Start**: places gained
+from the official grid slot to the end of lap 1 (a dash without a grid slot).
+Click a driver to list only their passes.
 
 ## Usage
 
