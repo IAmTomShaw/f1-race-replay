@@ -9,6 +9,54 @@ The Insights Menu is a PySide6 window that launches automatically when the race 
 ### Active Insights
 - **Example Insight Window** - A working example demonstrating the PitWallWindow pattern
 - **Telemetry Stream Viewer** - View raw telemetry data in real-time
+- **Race Position Chart** - Compare drivers' positions at the end of each completed lap.
+- **Overtake Counter** - Count on-track passes per driver, and see who passed whom on which lap.
+
+### Race Position Chart
+
+Open **Race Analysis > Race Position Chart** at any point in a race replay, even
+when paused. Lap 0 shows the grid. A first observed position can stand in for
+a missing grid slot, but does not count towards grid-based gains. Each trace
+advances on that driver's lap completion. A hollow endpoint marks the last
+recorded position once a retirement is visible.
+
+Click legend entries to compare drivers. Up to four selections show a comparison
+HUD. Tyre markers show compound, and crosses show pit visits, including passages
+without tyre changes. Shaded bands mark completed SC, VSC and red-flag laps.
+
+**Summary** opens a live sortable table. Positive deltas indicate positions gained.
+Best and worst exclude the grid. Click outside the table or press Esc to close it.
+
+**Analysis** counts completed laps in P1 and averages recorded lap-end positions.
+Max gain and loss compare consecutive crossings, including lap 1 against an
+official grid slot. Stint +/- compares the first and latest recorded crossings
+of the latest FastF1 stint, not the pit entry. Last pit +/- compares the lap
+before a pit visit with the following lap, using the latest complete pair.
+Hover over the changes for lap references and earlier stints or visits.
+Positive means places gained. These changes include all race events, not just
+overtakes or time lost in the pits. Missing comparisons display a dash.
+
+Scroll or pinch to zoom, drag to pan, and use Undo, Redo or Reset to change views.
+Press I for the legend, Shift+I for the HUD or H for help.
+
+### Overtake Counter
+
+Open **Race Analysis > Overtake Counter** during a race replay. It compares the
+same lap-end positions as the Race Position Chart: a driver passes another on
+lap N when they were behind at the end of lap N - 1 and ahead at the end of
+lap N. A pass shows once both drivers have crossed the line, and rewinding
+takes it away again.
+
+Places that change hands through the pits, a retirement or a lap under a safety
+car, VSC or red flag are not counted: a swap is skipped when either driver was
+on an in-lap, out-lap or their last lap, or when the lap ran under one of those
+flags. Flag periods are in leader laps, so lapped drivers are matched by lap
+number. Because positions are only known at the line, two swaps between the
+same drivers within one lap cancel out.
+
+The table shows passes made and suffered, the net, and **Start**: places gained
+from the official grid slot to the end of lap 1 (a dash without a grid slot).
+Click a driver to list only their passes.
 
 ## Usage
 

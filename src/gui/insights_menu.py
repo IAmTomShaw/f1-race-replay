@@ -80,6 +80,8 @@ class InsightsMenu(QMainWindow):
             [
                 ("Lap Time & Gap Evolution", "Lap time and gap trends per driver", self.launch_lap_time_chart),
                 ("Sector Times", "Per-lap sector breakdown with session & personal bests", self.launch_sector_times),
+                ("Race Position Chart", "Driver positions at the end of each lap", self.launch_race_position_chart),
+                ("Overtake Counter", "On-track passes per driver, lap by lap", self.launch_overtake_counter),
             ]
         ))
         
@@ -216,6 +218,15 @@ class InsightsMenu(QMainWindow):
         window.show()
         self.opened_windows.append(window)
 
+    def launch_race_position_chart(self):
+        print("🚀 Launching: Race Position Chart")
+        from src.insights.race_position_chart_window import RacePositionChartWindow
+        window = RacePositionChartWindow()
+        window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        window.destroyed.connect(lambda: self.opened_windows.remove(window))
+        window.show()
+        self.opened_windows.append(window)
+
     def launch_telemetry_viewer(self):
         print("🚀 Launching: Telemetry Stream Viewer")
         try:
@@ -270,7 +281,12 @@ class InsightsMenu(QMainWindow):
     
     def launch_overtake_counter(self):
         print("🚀 Launching: Overtake Counter")
-        self.show_placeholder_message("Overtake Counter")
+        from src.insights.overtake_counter_window import OvertakeCounterWindow
+        window = OvertakeCounterWindow()
+        window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        window.destroyed.connect(lambda: self.opened_windows.remove(window))
+        window.show()
+        self.opened_windows.append(window)
     
     def launch_drs_usage(self):
         print("🚀 Launching: DRS Usage")

@@ -73,6 +73,9 @@ class F1RaceReplayWindow(arcade.Window):
         # This avoids playback-speed-dependent sampling errors when insight
         # windows try to derive lap times from the streamed frames.
         self._precomputed_lap_times = self._compute_lap_times(frames, session)
+        self._precomputed_lap_positions = self._compute_lap_positions(
+            frames, session, self._precomputed_lap_times
+        )
         self._precomputed_status_laps = self._compute_status_laps(frames, track_statuses)
         self.visible_hud = visible_hud # If it displays HUD or not (leaderboard, controls, weather, etc)
         self.session = session
@@ -387,6 +390,7 @@ class F1RaceReplayWindow(arcade.Window):
             if getattr(self, '_track_geometry_payload', None) is not None:
                 payload["track_geometry"] = self._track_geometry_payload
             payload["lap_times"] = self._precomputed_lap_times
+            payload["lap_positions"] = self._precomputed_lap_positions
             payload["status_laps"] = self._precomputed_status_laps
 
         self.telemetry_stream.broadcast(payload)
@@ -1150,6 +1154,193 @@ class F1RaceReplayWindow(arcade.Window):
         return result
 
     @staticmethod
+    def _compute_lap_positions(frames, session=None, lap_times=None):
+        """
+        Build lap-chart classification positions.
+        Returns {code: [{lap, position}, ...]} where lap 0 is the starting grid
+        if it can be derived.
+        """
+        result = {}
+        lap_completion_times = {}
+        completed = {}
+        dns = set()
+        retired = set()
+
+        def valid_number(value):
+            return isinstance(value, (int, float, np.integer, np.floating)) and np.isfinite(value)
+
+        if session is not None:
+            try:
+                import pandas as pd
+
+                # Seed lap 0 from the official grid when available.
+                if hasattr(session, "results") and session.results is not None:
+                    for _, row in session.results.iterrows():
+                        code = row.get("Abbreviation")
+                        if not isinstance(code, str) or not code:
+                            continue
+                        if str(row.get("Status")) in ("Did not start", "DNS", "Withdrawn"):
+                            dns.add(code)
+                        elif str(row.get("Status")) == "Retired" or str(row.get("ClassifiedPosition")) == "R":
+                            retired.add(code)
+                        laps = row.get("Laps")
+                        if valid_number(laps) and laps >= 0:
+                            completed[code] = int(laps)
+                        grid_pos = row.get("GridPosition")
+                        if not valid_number(grid_pos):
+                            continue
+                        grid_pos_int = int(grid_pos)
+                        if grid_pos_int > 0:
+                            result.setdefault(code, []).append({
+                                "lap": 0,
+                                "position": grid_pos_int,
+                                "visible_at_s": 0.0,
+                            })
+
+                if hasattr(session, "laps"):
+                    for _, row in session.laps.iterrows():
+                        code = row.get("Driver")
+                        lap_num = row.get("LapNumber")
+                        pos = row.get("Position")
+                        if not isinstance(code, str) or not code or not valid_number(lap_num) or lap_num < 1:
+                            continue
+                        generated = row.get("FastF1Generated", False)
+                        if not valid_number(pos) or pd.isna(generated) or generated:
+                            continue
+                        pos_int = int(pos)
+                        if pos_int <= 0:
+                            continue
+                        stint = row.get("Stint")
+                        result.setdefault(code, []).append({
+                            "lap": int(lap_num),
+                            "position": pos_int,
+                            "official": True,
+                            "stint": int(stint) if valid_number(stint) and stint > 0 else None,
+                        })
+
+            except Exception as e:
+                print(f"Error parsing official lap positions: {e}")
+
+        # Fallback: seed lap 0 from the earliest frame's classification.
+        if frames:
+            first_drivers = frames[0].get("drivers", {})
+            for code, drv in first_drivers.items():
+                if any(entry["lap"] == 0 for entry in result.get(code, ())):
+                    continue
+                pos = drv.get("position")
+                if not valid_number(pos) or pos < 1:
+                    continue
+                result.setdefault(code, []).append({
+                    "lap": 0,
+                    "position": int(pos),
+                    "estimated_grid": True,
+                    "visible_at_s": 0.0,
+                })
+
+        # Fallback: keep the latest seen classification for each lap so the
+        # stored value better approximates end-of-lap position rather than the
+        # driver's position at the first frame of that lap.
+        last_seen_by_lap = {}
+        previous_lap_by_code = {}
+        for frame in frames:
+            frame_t = float(frame.get("t", 0.0))
+            for code, drv in frame.get("drivers", {}).items():
+                lap = drv.get("lap")
+                pos = drv.get("position")
+                if not valid_number(lap) or not valid_number(pos):
+                    continue
+                lap_int = int(lap)
+                if lap_int <= 0:
+                    continue
+                per_driver = last_seen_by_lap.setdefault(code, {})
+                per_driver[lap_int] = int(pos)
+                prev_lap_int = previous_lap_by_code.get(code)
+                if prev_lap_int is not None and lap_int > prev_lap_int:
+                    completion_map = lap_completion_times.setdefault(code, {})
+                    for completed_lap in range(prev_lap_int, lap_int):
+                        if completed_lap > 0 and completed_lap not in completion_map:
+                            completion_map[completed_lap] = frame_t
+                previous_lap_by_code[code] = lap_int
+
+        for code in sorted(result.keys() | last_seen_by_lap.keys()):
+            by_lap = {e["lap"]: e for e in result.get(code, ())}
+            for lap, pos in last_seen_by_lap.get(code, {}).items():
+                if pos > 0:
+                    by_lap.setdefault(lap, {"lap": lap, "position": pos})
+            for lap, stamp in lap_completion_times.get(code, {}).items():
+                if lap in by_lap:
+                    by_lap[lap]["visible_at_s"] = stamp
+            result[code] = [by_lap[lap] for lap in sorted(by_lap)]
+
+        # Replays can contain a synthetic last lap or even a lap for a DNS.
+        for code, entries in result.items():
+            if code in completed:
+                entries[:] = [e for e in entries if e["lap"] <= completed[code]]
+            if code in dns:
+                entries[:] = [e for e in entries if e["lap"] == 0]
+                for entry in entries:
+                    entry["dns"] = True
+            elif entries and code in retired and frames:
+                # A classified retirement may have no timed terminal event.
+                # In that case the result is only safe to show at replay end.
+                entries[-1]["retired_at_s"] = float(frames[-1]["t"])
+                for timing in (lap_times or {}).get(code, ()):
+                    stamp = timing.get("terminal_event_time_s")
+                    if timing.get("is_terminal_lap") and valid_number(stamp):
+                        entries[-1]["retired_at_s"] = min(stamp, float(frames[-1]["t"]))
+                        if entries[-1]["lap"] == timing["lap"] and entries[-1].get("official"):
+                            entries[-1]["visible_at_s"] = stamp
+                        break
+
+        if frames and session is not None and lap_times:
+            F1RaceReplayWindow._attach_position_finish_times(
+                result, lap_times, getattr(session, "results", None), float(frames[-1]["t"]),
+                getattr(session, "session_start_time", None),
+            )
+
+        return result
+
+    @staticmethod
+    def _attach_position_finish_times(positions, lap_times, results, replay_end, session_start=None):
+        if results is None:
+            return
+
+        for _, row in results.iterrows():
+            code = row.get("Abbreviation")
+            status = str(row.get("Status", ""))
+            if status not in {"Finished", "Lapped"} and not (
+                status.startswith("+") and status.endswith((" Lap", " Laps"))
+            ):
+                continue
+            lap = row.get("Laps")
+            if not isinstance(lap, (int, float, np.integer, np.floating)) or not np.isfinite(lap):
+                continue
+            entry = next((e for e in lap_times.get(code, ()) if e.get("lap") == lap), None)
+            if not entry or entry.get("is_terminal_lap") or entry.get("fastf1_generated"):
+                continue
+            line = entry.get("replay_line_time_s")
+            end = entry.get("replay_end_time_s")
+            # An official lap end can be reachable even when the aligned
+            # sector-three stamp falls just outside the sampled replay.
+            if not (isinstance(line, (int, float)) and line > replay_end):
+                continue
+            if not (isinstance(end, (int, float)) and 0 <= end <= replay_end and line - end <= 2 / FPS):
+                # np.arange excludes the session endpoint. Only map it to the
+                # last sample if the official finish falls in that exact frame.
+                if session_start is None or entry.get("time_source") == "frame_backfill":
+                    continue
+                stamp = entry.get("end_time_s")
+                if not isinstance(stamp, (int, float)):
+                    continue
+                elapsed = stamp - session_start.total_seconds()
+                if not (replay_end <= elapsed < replay_end + 1 / FPS):
+                    continue
+                end = replay_end
+            position = next((e for e in positions.get(code, ()) if e["lap"] == lap), None)
+            if position is not None:
+                position["finish_visible_at_s"] = end
+
+    @staticmethod
     def _compute_status_laps(frames, track_statuses):
         """
         Map track status periods to leader lap numbers.
@@ -1641,6 +1832,7 @@ class F1RaceReplayWindow(arcade.Window):
             self.race_controls_comp.flash_button('forward')
 
         if self.paused:
+            self._broadcast_telemetry_state(throttle=True)
             return
 
         self.frame_index += delta_time * FPS * self.playback_speed
@@ -1749,23 +1941,28 @@ class F1RaceReplayWindow(arcade.Window):
         if symbol == arcade.key.RIGHT:
             self.is_forwarding = False
             self.paused = self.was_paused_before_hold
+            self._broadcast_telemetry_state()
         elif symbol == arcade.key.LEFT:
             self.is_rewinding = False
             self.paused = self.was_paused_before_hold
+            self._broadcast_telemetry_state()
 
     def on_mouse_release(self, x: float, y: float, button: int, modifiers: int):
         if self.is_forwarding or self.is_rewinding:
             self.is_forwarding = False
             self.is_rewinding = False
             self.paused = self.was_paused_before_hold
+            self._broadcast_telemetry_state()
 
     def on_mouse_press(self, x: float, y: float, button: int, modifiers: int):
         # forward to components; stop at first that handled it
         if self.controls_popup_comp.on_mouse_press(self, x, y, button, modifiers):
             return
         if self.race_controls_comp.on_mouse_press(self, x, y, button, modifiers):
+            self._broadcast_telemetry_state()
             return
         if self.progress_bar_comp.on_mouse_press(self, x, y, button, modifiers):
+            self._broadcast_telemetry_state()
             return
         if self.leaderboard_comp.on_mouse_press(self, x, y, button, modifiers):
             if self.selected_driver:
