@@ -1,8 +1,9 @@
 import json
 import socket
+import struct
 import time
 
-from src.services.stream import SLOW_KEYS, TelemetryStreamServer
+from src.services.stream import SLOW_KEYS, TelemetryStreamClient, TelemetryStreamServer
 
 
 def _read_lines(sock, count, timeout=3.0):
@@ -53,3 +54,40 @@ def test_stalled_client_does_not_block_broadcast():
         stalled.close()
     finally:
         server.stop()
+
+
+def test_client_resets_connected_and_waits_after_connection_reset():
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.bind(("localhost", 0))
+    srv.listen(1)
+    port = srv.getsockname()[1]
+
+    client = TelemetryStreamClient(port=port)
+    statuses = []
+    sleeps = []
+    client.connection_status.connect(statuses.append)
+
+    def fake_sleep(seconds):
+        sleeps.append(seconds)
+        client.running = False
+
+    client.sleep = fake_sleep
+
+    def drop_with_rst():
+        conn, _ = srv.accept()
+        # Send TCP RST on close to trigger ConnectionResetError on the client
+        conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        conn.close()
+
+    import threading
+    t = threading.Thread(target=drop_with_rst, daemon=True)
+    t.start()
+
+    try:
+        client.run()
+        assert client.connected is False
+        assert "Disconnected" in statuses
+        assert sleeps == [2]
+    finally:
+        t.join(timeout=2.0)
+        srv.close()
