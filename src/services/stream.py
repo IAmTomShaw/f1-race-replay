@@ -172,19 +172,26 @@ class TelemetryStreamClient(QThread):
   def run(self):
     # Main thread loop - connects to server and receives data.
     self.running = True
-    
+
     while self.running:
       try:
         self._connect_to_server()
         self._receive_data()
       except Exception as e:
-        self.error_occurred.emit(f"Connection error: {str(e)}")
+        if self.running:
+          self.error_occurred.emit(f"Connection error: {str(e)}")
+      finally:
         if self.socket:
-          self.socket.close()
+          try:
+            self.socket.close()
+          except OSError:
+            pass
+          self.socket = None
         self.connected = False
         self.connection_status.emit("Disconnected")
-        
-        # Wait before attempting to reconnect
+
+      # Wait before attempting to reconnect
+      if self.running:
         self.sleep(2)
               
   def _connect_to_server(self):
@@ -248,6 +255,7 @@ class TelemetryStreamClient(QThread):
       except Exception as e:
         if self.running:  # Only report error if we're still supposed to be running
           self.error_occurred.emit(f"Receive error: {str(e)}")
+        self.connected = False
         break
 
       now = time.monotonic()
