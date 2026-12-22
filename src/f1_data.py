@@ -244,6 +244,9 @@ def _process_single_driver(args):
 
         # race distance = distance before this lap + distance within this lap
         race_d_lap = total_dist_so_far + d_lap
+        valid_d = d_lap[np.isfinite(d_lap)]
+        if len(valid_d) > 0:
+            total_dist_so_far += float(valid_d[-1])
 
         t_all.append(t_lap)
         x_all.append(x_lap)
