@@ -3,17 +3,29 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 import { Trackside } from "./trackside3d.js";
 import { WeatherFX } from "./weather3d.js?v=3";
-import { VenueScenery } from "./venue-scenery.js?v=5";
+import { VenueScenery } from "./venue-scenery.js?v=6";
 import { fitDetailToStrip, repeatingDetailMaps } from "./surface-materials.js";
 import { KERB_WIDTH_M } from "./circuit-edge-layout.js";
 import { ReplayCinematic } from "./replay-cinematic.js";
 import { ReplayParticles } from "./replay-particles.js";
+import { ReplaySparks } from "./replay-sparks.js";
+import { CarFleet } from "./car-fleet.js";
+import { loadCarParts, placeholderCarParts } from "./car-model.js";
+import { makeCarRig } from "./car-rig.js";
 import { HdriSky } from "./hdri-sky3d.js";
 import { SoftShadowRig } from "./soft-shadows3d.js";
 import { F1SuspensionRig, WHEEL_CORNERS, estimateCarDynamics } from "./suspension-physics.js";
 
 const DRY_ROAD_ROUGHNESS = 0.96; // scales the roughness map, which averages about 0.8
 const ROAD_NORMAL_SCALE = 0.8;
+
+// Lamps are brighter than white so they glow through the bloom pass
+const LAMP_RADIANCE = 5;
+const HEMI_SHARE_WITH_HDRI = 0.25;
+const DRS_OPEN_GLOW = 1.8;
+const DRY_ROAD_SHINE = 0.07;
+const WET_ROAD_SHINE = 0.85;
+const WATER_SHINE = 0.7;
 
 const TYRE_RING_COLORS = {
   0: 0xff2d20, // SOFT (Red)
@@ -28,7 +40,7 @@ function makeAsphaltTexture() {
   canvas.width = 256;
   canvas.height = 256;
   const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#1c2028";
+  ctx.fillStyle = "#232426";
   ctx.fillRect(0, 0, 256, 256);
 
   // Subtle asphalt aggregate speckle
@@ -36,7 +48,7 @@ function makeAsphaltTexture() {
     const x = Math.random() * 256;
     const y = Math.random() * 256;
     const v = 22 + Math.floor(Math.random() * 26);
-    ctx.fillStyle = `rgb(${v},${v + 2},${v + 6})`;
+    ctx.fillStyle = `rgb(${v + 5},${v + 5},${v + 6})`;
     ctx.fillRect(x, y, 1.5, 1.5);
   }
 
@@ -93,244 +105,6 @@ function makeCheckeredTexture() {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
-}
-
-function buildF1CarMesh(hexColor, contactShadowMesh) {
-  // Nose points along +Z, roof along +Y, width along X (~5.6m long x 2.0m wide)
-  const group = new THREE.Group();
-  const teamColor = new THREE.Color(hexColor || "#e10600");
-
-  // Sprung chassis group (moves with live suspension heave, pitch & roll)
-  const chassisGroup = new THREE.Group();
-  group.add(chassisGroup);
-
-  const bodyMat = new THREE.MeshStandardMaterial({
-    color: teamColor,
-    metalness: 0.52,
-    roughness: 0.22,
-  });
-  const carbonMat = new THREE.MeshStandardMaterial({
-    color: 0x15181f,
-    metalness: 0.30,
-    roughness: 0.52,
-  });
-  const rubberMat = new THREE.MeshStandardMaterial({
-    color: 0x111215,
-    roughness: 0.86,
-  });
-  const rimMat = new THREE.MeshStandardMaterial({
-    color: 0x2b313c,
-    metalness: 0.78,
-    roughness: 0.26,
-  });
-
-  // Carbon floorplank
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.08, 5.1), carbonMat);
-  floor.position.set(0, 0.14, 0.05);
-  floor.castShadow = true;
-  floor.receiveShadow = true;
-  chassisGroup.add(floor);
-
-  // Main monocoque / engine cover
-  const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.44, 3.3), bodyMat);
-  chassis.position.set(0, 0.40, -0.15);
-  chassis.castShadow = true;
-  chassis.receiveShadow = true;
-  chassisGroup.add(chassis);
-
-  // Tapered nosecone (+Z)
-  const noseGeo = new THREE.ConeGeometry(0.32, 1.75, 4);
-  noseGeo.rotateY(Math.PI / 4);
-  noseGeo.rotateX(Math.PI / 2);
-  const nose = new THREE.Mesh(noseGeo, bodyMat);
-  nose.scale.set(1.05, 0.62, 1.0);
-  nose.position.set(0, 0.30, 2.18);
-  nose.castShadow = true;
-  nose.receiveShadow = true;
-  chassisGroup.add(nose);
-
-  // Sculpted sidepods
-  for (const side of [-1, 1]) {
-    const pod = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.34, 2.05), bodyMat);
-    pod.position.set(side * 0.58, 0.35, -0.25);
-    pod.castShadow = true;
-    pod.receiveShadow = true;
-    chassisGroup.add(pod);
-  }
-
-  // Airbox / T-cam fin
-  const airbox = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.36, 1.15), bodyMat);
-  airbox.position.set(0, 0.72, -0.55);
-  airbox.castShadow = true;
-  chassisGroup.add(airbox);
-
-  const tCam = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, 0.10), carbonMat);
-  tCam.position.set(0, 0.94, -0.25);
-  chassisGroup.add(tCam);
-
-  // Driver helmet + Halo
-  const helmetMat = new THREE.MeshStandardMaterial({
-    color: teamColor.clone().offsetHSL(0.08, 0.1, 0.15),
-    metalness: 0.68,
-    roughness: 0.14,
-  });
-  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 10), helmetMat);
-  helmet.position.set(0, 0.66, 0.18);
-  helmet.castShadow = true;
-  chassisGroup.add(helmet);
-
-  const halo = new THREE.Mesh(
-    new THREE.TorusGeometry(0.30, 0.032, 8, 16, Math.PI),
-    carbonMat
-  );
-  halo.rotation.x = Math.PI / 2 - 0.18;
-  halo.rotation.z = -Math.PI / 2;
-  halo.position.set(0, 0.74, 0.22);
-  halo.castShadow = true;
-  chassisGroup.add(halo);
-
-  // Front wing + endplates
-  const frontWing = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.06, 0.48), carbonMat);
-  frontWing.position.set(0, 0.13, 2.72);
-  frontWing.castShadow = true;
-  chassisGroup.add(frontWing);
-  const fwFlap = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.05, 0.24), bodyMat);
-  fwFlap.position.set(0, 0.18, 2.62);
-  fwFlap.castShadow = true;
-  chassisGroup.add(fwFlap);
-  for (const side of [-1, 1]) {
-    const ep = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.26, 0.54), bodyMat);
-    ep.position.set(side * 0.98, 0.22, 2.70);
-    ep.castShadow = true;
-    chassisGroup.add(ep);
-  }
-
-  // Rear wing assembly + animated DRS upper flap
-  for (const side of [-1, 1]) {
-    const rwEnd = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.62, 0.52), carbonMat);
-    rwEnd.position.set(side * 0.54, 0.68, -2.42);
-    rwEnd.castShadow = true;
-    chassisGroup.add(rwEnd);
-  }
-  const rwMain = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.06, 0.34), carbonMat);
-  rwMain.position.set(0, 0.72, -2.42);
-  rwMain.castShadow = true;
-  chassisGroup.add(rwMain);
-
-  const drsMat = new THREE.MeshStandardMaterial({
-    color: teamColor,
-    emissive: new THREE.Color(0x000000),
-    metalness: 0.45,
-    roughness: 0.25,
-  });
-  const drsFlap = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.05, 0.26), drsMat);
-  drsFlap.position.set(0, 0.92, -2.46);
-  drsFlap.rotation.x = 0.38; // Closed angle
-  drsFlap.castShadow = true;
-  chassisGroup.add(drsFlap);
-
-  // Rear ERS / Brake rain light
-  const brakeLightMat = new THREE.MeshBasicMaterial({ color: 0x330505 });
-  const brakeLight = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.06), brakeLightMat);
-  brakeLight.position.set(0, 0.34, -2.56);
-  chassisGroup.add(brakeLight);
-
-  // 4 Independent Pirelli Wheel Uprights + Steering Knuckles + Articulated Double Wishbones
-  const tyreRingMat = new THREE.MeshBasicMaterial({ color: TYRE_RING_COLORS[1] });
-  const wheelGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.38, 18);
-  wheelGeo.rotateZ(Math.PI / 2);
-  const rimGeo = new THREE.CylinderGeometry(0.20, 0.20, 0.39, 14);
-  rimGeo.rotateZ(Math.PI / 2);
-  const ringGeo = new THREE.TorusGeometry(0.24, 0.028, 8, 18);
-  ringGeo.rotateY(Math.PI / 2);
-  const strutGeo = new THREE.BoxGeometry(1, 0.032, 0.048);
-
-  const wheels = [];
-  const wheelUprights = [];
-  const steerGroups = [];
-  const wishbones = [];
-
-  for (const corner of WHEEL_CORNERS) {
-    const upright = new THREE.Group();
-    upright.position.set(corner.x, corner.y, corner.z);
-
-    const steerGroup = new THREE.Group();
-    upright.add(steerGroup);
-
-    const spinGroup = new THREE.Group();
-    steerGroup.add(spinGroup);
-
-    const tyre = new THREE.Mesh(wheelGeo, rubberMat);
-    tyre.castShadow = true;
-    tyre.receiveShadow = true;
-    spinGroup.add(tyre);
-
-    const rim = new THREE.Mesh(rimGeo, rimMat);
-    spinGroup.add(rim);
-
-    const outerRing = new THREE.Mesh(ringGeo, tyreRingMat);
-    outerRing.position.x = corner.side * 0.195;
-    spinGroup.add(outerRing);
-
-    group.add(upright);
-    wheelUprights.push(upright);
-    steerGroups.push(steerGroup);
-    wheels.push(spinGroup);
-
-    // Visible upper & lower carbon suspension wishbones connecting chassis to each upright
-    const upperArm = new THREE.Mesh(strutGeo, carbonMat);
-    const lowerArm = new THREE.Mesh(strutGeo, carbonMat);
-    upperArm.castShadow = true;
-    lowerArm.castShadow = true;
-    group.add(upperArm, lowerArm);
-    wishbones.push({
-      corner,
-      upperArm,
-      lowerArm,
-      innerX: corner.side * 0.30,
-      outerX: corner.x - corner.side * 0.18,
-      upperInnerY: corner.y + 0.15,
-      lowerInnerY: corner.y - 0.13,
-      upperOuterY: corner.y + 0.11,
-      lowerOuterY: corner.y - 0.11,
-      z: corner.z,
-    });
-  }
-
-  // Soft AO contact shadow beneath the floorplank & wheels
-  if (contactShadowMesh) {
-    group.add(contactShadowMesh);
-  }
-
-  // Selection halo ring on the asphalt beneath selected car
-  const selGeo = new THREE.RingGeometry(1.75, 2.15, 32);
-  selGeo.rotateX(-Math.PI / 2);
-  const selMat = new THREE.MeshBasicMaterial({
-    color: 0x00e5ff,
-    side: THREE.DoubleSide,
-    transparent: true,
-    opacity: 0.85,
-  });
-  const selRing = new THREE.Mesh(selGeo, selMat);
-  selRing.position.y = 0.05;
-  selRing.visible = false;
-  group.add(selRing);
-
-  group.userData = {
-    chassisGroup,
-    drsFlap,
-    drsMat,
-    brakeLightMat,
-    tyreRingMat,
-    wheels,
-    wheelUprights,
-    steerGroups,
-    wishbones,
-    contactShadow: contactShadowMesh || null,
-    selRing,
-    currentTyre: -1,
-  };
-  return group;
 }
 
 function buildSafetyCarMesh() {
@@ -436,7 +210,14 @@ export class F1Scene3D {
     this.cinematic = new ReplayCinematic(this.renderer);
     this.cinematic.resize();
     this.particles = new ReplayParticles(this.scene);
+    this.sparks = new ReplaySparks(this.scene);
+    this.fleet = new CarFleet(this.scene);
+    this.fleet.setParts(placeholderCarParts());
+    loadCarParts()
+      .then((parts) => this.fleet.setParts(parts))
+      .catch((err) => console.error("Car model unavailable, keeping the simple cars:", err));
     this.showCinematic = true;
+    this._syncCloudLayers();
     this.renderer.domElement.addEventListener("webglcontextrestored", () => this.resetCinematicMotion());
     this.trackside = new Trackside(this.scene);
     this.scenery = new VenueScenery(this.scene);
@@ -724,6 +505,11 @@ export class F1Scene3D {
     const roadMesh = new THREE.Mesh(roadGeo, roadMat);
     roadMesh.receiveShadow = true;
     this.trackGroup.add(roadMesh);
+    const wetShine = () => DRY_ROAD_SHINE + (WET_ROAD_SHINE - DRY_ROAD_SHINE) * this.weatherFx.wetness;
+    this.cinematic.setReflectiveSurfaces([
+      { mesh: roadMesh, shine: wetShine },
+      ...(this.scenery.water ? [{ mesh: this.scenery.water, shine: () => WATER_SHINE }] : []),
+    ]);
 
     // Kerbs
     const kerbMat = new THREE.MeshStandardMaterial({
@@ -851,7 +637,7 @@ export class F1Scene3D {
 
     driversMeta.forEach((drv, idx) => {
       const contactShadow = this.softShadows.createContactShadowMesh();
-      const meshGroup = buildF1CarMesh(drv.color, contactShadow);
+      const meshGroup = makeCarRig(drv.color, contactShadow);
       meshGroup.scale.setScalar(this.carScale);
 
       const labelEl = document.createElement("div");
@@ -866,10 +652,6 @@ export class F1Scene3D {
       const labelObj = new CSS2DObject(labelEl);
       labelObj.position.set(0, 1.35, 0);
       meshGroup.add(labelObj);
-
-      meshGroup.traverse((obj) => {
-        obj.userData.driverIdx = idx;
-      });
 
       const suspension = new F1SuspensionRig();
       suspension.enabled = this.showSuspension;
@@ -894,6 +676,7 @@ export class F1Scene3D {
       });
     });
 
+    this.fleet.setRigs(this.carEntries.map((entry) => entry.group));
     this.selectDriver(Math.min(this.selectedDriverIdx, Math.max(0, driversMeta.length - 1)));
   }
 
@@ -902,17 +685,10 @@ export class F1Scene3D {
     this._pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
     this._pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
     this._raycaster.setFromCamera(this._pointer, this.camera);
-    const hits = this._raycaster.intersectObjects(this.carsGroup.children, true);
-    if (hits.length > 0) {
-      let obj = hits[0].object;
-      while (obj && obj.userData.driverIdx === undefined) {
-        obj = obj.parent;
-      }
-      if (obj && obj.userData.driverIdx !== undefined) {
-        this.selectDriver(obj.userData.driverIdx);
-        if (this.onSelectDriver) this.onSelectDriver(obj.userData.driverIdx);
-      }
-    }
+    const idx = this.fleet.pick(this._raycaster);
+    if (idx < 0) return;
+    this.selectDriver(idx);
+    if (this.onSelectDriver) this.onSelectDriver(idx);
   }
 
   selectDriver(idx) {
@@ -1097,12 +873,28 @@ export class F1Scene3D {
   setShowCinematic(show) {
     this.showCinematic = show;
     this.particles.points.visible = show;
+    this.sparks.lines.visible = show;
+    this._syncCloudLayers();
     this.resetCinematicMotion();
   }
 
   resetCinematicMotion() {
     this.cinematic.resetMotion();
     this.particles.reset();
+    this.sparks.reset();
+  }
+
+  /** @param {"bloom"|"reflections"|"globalIllumination"|"clouds"} effect */
+  setLightingEffect(effect, enabled) {
+    this.cinematic.effects[effect] = enabled;
+    this._syncCloudLayers();
+  }
+
+  // The flat cloud sprites and painted sky clouds step aside for the volumetric ones
+  _syncCloudLayers() {
+    const isVolumetric = this.showCinematic && this.cinematic.effects.clouds;
+    this.weatherFx.clouds.visible = !isVolumetric;
+    this.hdriSky.paintedClouds = isVolumetric ? 0 : 1;
   }
 
   setShowCrowds(show) {
@@ -1284,15 +1076,17 @@ export class F1Scene3D {
       const ud = entry.group.userData;
       if (ud.currentTyre !== tyreInt) {
         ud.currentTyre = tyreInt;
-        ud.tyreRingMat.color.setHex(TYRE_RING_COLORS[tyreInt] ?? 0xcccccc);
+        ud.colors.band.setHex(TYRE_RING_COLORS[tyreInt] ?? 0xcccccc);
       }
 
       // Open DRS flap flat & glow green when DRS active
       ud.drsFlap.rotation.x = drsState === 2 ? 0.03 : 0.38;
-      ud.drsMat.emissive.setHex(drsState === 2 ? 0x1eea68 : 0x000000);
+      if (drsState === 2) ud.colors.drs.setHex(0x1eea68).multiplyScalar(DRS_OPEN_GLOW);
+      else ud.colors.drs.copy(ud.colors.paint);
 
       // Flash rear rain/ERS light red under heavy braking
-      ud.brakeLightMat.color.setHex(brakePct > 25 ? 0xff1a1a : 0x2a0505);
+      ud.colors.brake.setHex(brakePct > 25 ? 0xff1a1a : 0x2a0505);
+      if (brakePct > 25) ud.colors.brake.multiplyScalar(LAMP_RADIANCE);
 
       // Spin wheels proportional to car speed
       const spinRad = speedMs * dtWall * 2.8;
@@ -1397,6 +1191,8 @@ export class F1Scene3D {
       }
     }
 
+    this.fleet.update();
+
     // Flush any modified terrain deformation vertices & normals to the GPU
     this.scenery.syncDeformedTerrain(wetness);
 
@@ -1430,6 +1226,8 @@ export class F1Scene3D {
     this.hdriSky.update(this.weatherFx.current, dtWall, this.camera);
     if (this.showHdriSky) {
       this.sunLight.color.copy(this.hdriSky.directSunColor);
+      // The sky map already lights the scene from above
+      this.hemiLight.intensity *= HEMI_SHARE_WITH_HDRI;
       this.scene.fog.color.copy(this.hdriSky.horizonColor);
     } else {
       this.sunLight.color.setHex(0xfff4e0);
@@ -1447,6 +1245,7 @@ export class F1Scene3D {
       const atmosphere = this.weatherFx.current;
       this.particles.update(advancing ? dtWall : 0, this.cinematic.frame.height, this.camera,
         this.carEntries, atmosphere);
+      this.sparks.update(advancing ? dtWall : 0, this.camera, this.carEntries, wetness);
       this.cinematic.render(this.scene, this.camera, this.sunLight, atmosphere,
         this.rawTrack.bounds.min_y * this.elevScale, dtWall);
     } else {

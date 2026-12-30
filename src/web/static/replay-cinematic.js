@@ -1,8 +1,13 @@
 import * as THREE from "three";
+import { Bloom } from "./bloom.js";
+import { GlobalIllumination } from "./global-illumination.js";
+import { Reflections } from "./reflections.js";
+import { VolumetricClouds } from "./volumetric-clouds.js";
 
 const MAX_PIXELS = 2_500_000;
 const MAX_BLUR_PIXELS = 18;
 const EXPOSURE_SECONDS = 1 / 90;
+const BLOOM_STRENGTH = 0.32;
 
 const REPROJECTION = `
   uniform sampler2D sceneDepth;
@@ -82,6 +87,14 @@ const COMPOSITE_FRAGMENT = `
   uniform float sunStrength;
   uniform float cloudCover;
   uniform float wetness;
+  uniform sampler2D bounceLight;
+  uniform sampler2D reflections;
+  uniform sampler2D bloom;
+  uniform sampler2D clouds;
+  uniform float bounceAmount;
+  uniform float reflectionAmount;
+  uniform float bloomAmount;
+  uniform float cloudAmount;
 
   float eyeDepth(float d) {
     float n = clipPlanes.x, f = clipPlanes.y;
@@ -115,6 +128,34 @@ const COMPOSITE_FRAGMENT = `
     vec3 uvz = (sunMatrix * vec4(p, 1.0)).xyz;
     if (any(lessThan(uvz, vec3(0.0))) || any(greaterThan(uvz, vec3(1.0)))) return 1.0;
     return texture(sunDepth, vec3(uvz.xy, uvz.z - 0.0008));
+  }
+
+  // Adds the light other surfaces bounce here, and darkens corners the sky cannot reach.
+  vec3 bounce(vec3 color) {
+    vec4 gi = texture2D(bounceLight, vUv);
+    float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+    vec3 surfaceTint = color / (luma + 0.22); // stands in for the albedo, which is not stored
+    vec3 lit = color * mix(1.0, gi.a, 0.8) + gi.rgb * surfaceTint * 0.55;
+    return mix(color, lit, bounceAmount);
+  }
+
+  // Averages out the noise that hides the steps of the cloud march
+  vec4 softCloud() {
+    vec2 px = 1.0 / vec2(textureSize(clouds, 0));
+    vec4 sum = vec4(0.0);
+    for (int y = -1; y <= 1; y++) {
+      for (int x = -1; x <= 1; x++) sum += texture2D(clouds, vUv + vec2(x, y) * px * 1.35);
+    }
+    return sum / 9.0;
+  }
+
+  vec3 reflectScene(vec3 color) {
+    vec2 px = 1.5 / resolution;
+    vec4 sum = texture2D(reflections, vUv) * 2.0;
+    sum += texture2D(reflections, vUv + vec2(px.x, px.y * 2.0)) + texture2D(reflections, vUv - vec2(px.x, px.y * 2.0));
+    sum += texture2D(reflections, vUv + vec2(-px.x, px.y * 4.0)) + texture2D(reflections, vUv - vec2(-px.x, px.y * 4.0));
+    sum /= 6.0;
+    return mix(color, sum.rgb, clamp(sum.a, 0.0, 0.9) * reflectionAmount);
   }
 
   vec3 scatterLight(vec3 color, vec3 world) {
@@ -155,7 +196,15 @@ const COMPOSITE_FRAGMENT = `
   void main() {
     float depth = texture2D(sceneDepth, vUv).r;
     vec3 world = worldPosition(vUv, depth);
-    vec3 color = scatterLight(blurredColor(depth, world), world);
+    vec3 color = blurredColor(depth, world);
+    if (depth >= 1.0) {
+      vec4 cloud = softCloud();
+      color = mix(color, color * cloud.a + cloud.rgb, cloudAmount);
+    } else {
+      color = reflectScene(bounce(color));
+    }
+    color = scatterLight(color, world);
+    color += texture2D(bloom, vUv).rgb * bloomAmount;
 
     // Split-toning in linear light, then the renderer's filmic tone curve and sRGB output.
     float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
@@ -184,6 +233,8 @@ export class ReplayCinematic {
       magFilter: THREE.NearestFilter,
     });
     this.size = new THREE.Vector2();
+    // Effects that can be switched on and off one by one
+    this.effects = { bloom: true, reflections: true, globalIllumination: true, clouds: true };
     this.previousCamera = new THREE.Vector3();
     this.currentViewProjection = new THREE.Matrix4();
     this.shared = {
@@ -193,6 +244,26 @@ export class ReplayCinematic {
       resolution: { value: new THREE.Vector2() },
       shutter: { value: 0 },
     };
+    this.frameUniforms = {
+      sceneColor: { value: this.frame.texture },
+      sceneDepth: this.shared.sceneDepth,
+      inverseViewProjection: this.shared.inverseViewProjection,
+      viewProjection: { value: this.currentViewProjection },
+      viewOrigin: { value: new THREE.Vector3() },
+      clipPlanes: { value: new THREE.Vector2() },
+      frameSize: this.shared.resolution,
+      pixelsPerMetre: { value: 1 },
+      sunColor: { value: new THREE.Color() },
+      sunDirection: { value: new THREE.Vector3() },
+      atmosphereColor: { value: new THREE.Color() },
+      daylight: { value: 1 },
+      sunStrength: { value: 0 },
+      cloudCover: { value: 0 },
+    };
+    this.bloom = new Bloom();
+    this.globalIllumination = new GlobalIllumination(this.frameUniforms);
+    this.reflections = new Reflections(this.frameUniforms);
+    this.clouds = new VolumetricClouds(this.frameUniforms);
 
     this.motionScene = new THREE.Scene();
     this.motionScene.background = new THREE.Color(0x000000);
@@ -213,21 +284,21 @@ export class ReplayCinematic {
     const material = new THREE.ShaderMaterial({
       uniforms: {
         ...this.shared,
-        sceneColor: { value: this.frame.texture },
+        ...this.frameUniforms,
+        bounceLight: { value: this.globalIllumination.texture },
+        reflections: { value: this.reflections.texture },
+        bloom: { value: this.bloom.texture },
+        clouds: { value: this.clouds.texture },
+        bounceAmount: { value: 1 },
+        reflectionAmount: { value: 1 },
+        bloomAmount: { value: BLOOM_STRENGTH },
+        cloudAmount: { value: 1 },
         carMotion: { value: this.motion.texture },
         sunDepth: { value: null },
         sunMatrix: { value: new THREE.Matrix4() },
-        sunColor: { value: new THREE.Color() },
-        sunDirection: { value: new THREE.Vector3() },
-        atmosphereColor: { value: new THREE.Color() },
-        viewOrigin: { value: new THREE.Vector3() },
         cameraTravel: { value: new THREE.Vector3() },
-        clipPlanes: { value: new THREE.Vector2() },
         groundHeight: { value: 0 },
         hazeDensity: { value: 0 },
-        daylight: { value: 1 },
-        sunStrength: { value: 0 },
-        cloudCover: { value: 0 },
         wetness: { value: 0 },
       },
       vertexShader: `
@@ -282,6 +353,7 @@ export class ReplayCinematic {
     if (w !== this.frame.width || h !== this.frame.height) {
       this.frame.setSize(w, h);
       this.motion.setSize(w, h);
+      for (const effect of [this.bloom, this.globalIllumination, this.reflections, this.clouds]) effect.resize(w, h);
       this.resetMotion();
     }
     this.shared.resolution.value.set(w, h);
@@ -315,6 +387,23 @@ export class ReplayCinematic {
     }
   }
 
+  /** Meshes that mirror the scene, with a function giving how shiny each is right now. */
+  setReflectiveSurfaces(surfaces) {
+    this.reflections.setSurfaces(surfaces);
+  }
+
+  renderEffects(camera, atmosphere, dt) {
+    const { renderer, effects, uniforms: u } = this;
+    if (effects.clouds) this.clouds.render(renderer, atmosphere, dt);
+    if (effects.globalIllumination) this.globalIllumination.render(renderer);
+    if (effects.reflections) this.reflections.render(renderer, camera);
+    if (effects.bloom) this.bloom.render(renderer, this.frame, effects.clouds ? this.clouds.texture : null);
+    u.cloudAmount.value = effects.clouds ? 1 : 0;
+    u.bounceAmount.value = effects.globalIllumination ? 1 : 0;
+    u.reflectionAmount.value = effects.reflections ? 1 : 0;
+    u.bloomAmount.value = effects.bloom ? BLOOM_STRENGTH : 0;
+  }
+
   render(scene, camera, sun, atmosphere, groundHeight, dt) {
     const { renderer, uniforms: u } = this;
     if (renderer.getContext().isContextLost()) return;
@@ -344,6 +433,8 @@ export class ReplayCinematic {
     u.sunStrength.value = atmosphere.sunIntensity * 0.45;
     u.cloudCover.value = atmosphere.cloudCover;
     u.wetness.value = atmosphere.wetness;
+    u.pixelsPerMetre.value = this.frame.height * camera.projectionMatrix.elements[5] * 0.5;
+    this.renderEffects(camera, atmosphere, dt);
 
     renderer.setRenderTarget(null);
     renderer.render(this.compositeScene, this.compositeCamera);

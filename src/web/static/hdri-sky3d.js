@@ -6,6 +6,7 @@ import * as THREE from "three";
 import {
   buildEquirectangularHdriBuffer,
   computeHdriSkyParams,
+  skylightParams,
   hdriStateSignature,
 } from "./hdri-sky-model.js";
 
@@ -31,6 +32,7 @@ const HDRI_DOME_FRAGMENT = /* glsl */ `
   uniform float uSunClarity;
   uniform float uDaylight;
   uniform float uCloudCover;
+  uniform float uPaintedClouds;
   uniform float uCloudShade;
   uniform float uTurbidity;
   uniform vec2 uCloudOffset;
@@ -91,7 +93,7 @@ const HDRI_DOME_FRAGMENT = /* glsl */ `
       col += disc * uSunRadiance * uSunTint;
 
       // Subtle atmospheric cloud veil across the HDR dome
-      float cloudAmt = max(0.08 * uDaylight, uCloudCover);
+      float cloudAmt = max(0.08 * uDaylight, uCloudCover) * uPaintedClouds;
       if (elev > 0.02 && cloudAmt > 0.01) {
         vec2 uv = dir.xz / (elev + 0.14) * 0.85 + uCloudOffset;
         float n = fbm(uv);
@@ -130,6 +132,7 @@ export class HdriSky {
     this.scene = scene;
     this.renderer = renderer;
     this.enabled = true;
+    this.paintedClouds = 1; // 0 when another layer draws the clouds
 
     this.pmremGenerator = new THREE.PMREMGenerator(renderer);
     this.pmremGenerator.compileEquirectangularShader();
@@ -168,6 +171,7 @@ export class HdriSky {
           uSunClarity: { value: 1.0 },
           uDaylight: { value: 1.0 },
           uCloudCover: { value: 0.0 },
+          uPaintedClouds: { value: 1.0 },
           uCloudShade: { value: 1.0 },
           uTurbidity: { value: 2.2 },
           uCloudOffset: { value: new THREE.Vector2() },
@@ -248,6 +252,7 @@ export class HdriSky {
     u.uSunClarity.value = params.sunClarity;
     u.uDaylight.value = params.daylight;
     u.uCloudCover.value = params.cloudCover;
+    u.uPaintedClouds.value = this.paintedClouds;
     u.uCloudShade.value = params.cloudShade;
     u.uTurbidity.value = params.turbidity;
     u.uCloudOffset.value.copy(this._cloudOffset);
@@ -272,7 +277,7 @@ export class HdriSky {
   }
 
   _rebakeEnvironment(params) {
-    buildEquirectangularHdriBuffer(HDRI_WIDTH, HDRI_HEIGHT, params, this._hdriBuffer);
+    buildEquirectangularHdriBuffer(HDRI_WIDTH, HDRI_HEIGHT, skylightParams(params), this._hdriBuffer);
     this._equirectTex.needsUpdate = true;
 
     const prevTarget = this._envRenderTarget;

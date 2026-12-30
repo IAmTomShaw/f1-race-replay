@@ -89,6 +89,55 @@ export const SURFACES = {
       };
     },
   },
+  // Twill weave: each strand passes over two and under two, stepping sideways every row
+  carbon: {
+    tileM: 0.2,
+    size: 256,
+    relief: 12,
+    sample(u, v) {
+      const strands = 16;
+      const column = Math.floor(u * strands);
+      const row = Math.floor(v * strands);
+      const isWarpOnTop = (column + row) % 4 < 2;
+      const across = isWarpOnTop ? u * strands - column : v * strands - row;
+      const crown = Math.sin(across * Math.PI);
+      const fibres = fractalNoise(u * 64, v * 64, { period: 64, seed: 61, octaves: 2 });
+      return {
+        height: crown * 0.7 + (isWarpOnTop ? 0.2 : 0) + fibres * 0.1,
+        roughness: (isWarpOnTop ? 0.62 : 0.88) + fibres * 0.12,
+        albedo: (isWarpOnTop ? 0.95 : 0.8) + fibres * 0.05,
+      };
+    },
+  },
+  rubber: {
+    tileM: 0.33,
+    size: 256,
+    relief: 7,
+    sample(u, v) {
+      const grain = fractalNoise(u * 40, v * 40, { period: 40, seed: 71, octaves: 3 });
+      const marbles = cellNoise(u * 14, v * 14, { period: 14, seed: 72 });
+      return {
+        height: grain * 0.65 + marbles * 0.35,
+        roughness: 0.78 + grain * 0.24,
+        albedo: 0.78 + grain * 0.2,
+      };
+    },
+  },
+  // Galvanised steel: faint spangle with shallow dents
+  metal: {
+    tileM: 2,
+    size: 256,
+    relief: 5,
+    sample(u, v) {
+      const spangle = cellNoise(u * 26, v * 26, { period: 26, seed: 81 });
+      const dents = fractalNoise(u * 5, v * 5, { period: 5, seed: 82 });
+      return {
+        height: dents * 0.75 + spangle * 0.25,
+        roughness: 0.6 + spangle * 0.15 + dents * 0.25,
+        albedo: 0.8 + spangle * 0.08 + dents * 0.12,
+      };
+    },
+  },
 };
 
 const REFERENCE_SIZE = 512;

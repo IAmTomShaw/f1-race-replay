@@ -155,6 +155,21 @@ export function computeHdriSkyParams(atmosphere = {}, options = {}) {
   };
 }
 
+const SKYLIGHT_MUTING = 0.6;
+
+function muted(color) {
+  const luma = color[0] * 0.2126 + color[1] * 0.7152 + color[2] * 0.0722;
+  return color.map((c) => lerp(c, luma, SKYLIGHT_MUTING));
+}
+
+/**
+ * The same sky as a light source. A clear zenith is about ten times bluer than it is red; lit by
+ * that directly, with no white balance, grey asphalt turns navy.
+ */
+export function skylightParams(params) {
+  return { ...params, zenith: muted(params.zenith), horizon: muted(params.horizon) };
+}
+
 /**
  * Evaluates linear HDR RGB radiance for a unit world direction (dx, dy, dz).
  *

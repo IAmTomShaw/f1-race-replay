@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { groundUv, surfaceMaps } from "./surface-materials.js";
-import { addCircuitBarriers } from "./circuit-barriers3d.js?v=2";
+import { addCircuitBarriers } from "./circuit-barriers3d.js?v=3";
 import { circuitDetails } from "./circuit-details.js";
 import { KERB_WIDTH_M } from "./circuit-edge-layout.js";
 import { TerrainDeformationField } from "./terrain-deformation-model.js";
@@ -441,6 +441,7 @@ function addWater(group, layout, span) {
   water.rotation.x = -Math.PI / 2;
   water.position.set(layout.cx, SEA_LEVEL, layout.cz);
   group.add(water);
+  return water;
 }
 
 function addMarina(group, track, terrain, layout) {
@@ -555,7 +556,7 @@ export class VenueScenery {
     this.deform.mesh.visible = this.deformationEnabled;
     this.group.add(this.deform.mesh);
 
-    if (water) addWater(this.group, water, span);
+    this.water = water ? addWater(this.group, water, span) : null;
     if (water?.kind === "harbour") addMarina(this.group, track, terrain, water);
     const halfWidth = (track.width_m || 14) / 2;
     const waterLevel = water ? SEA_LEVEL : null;

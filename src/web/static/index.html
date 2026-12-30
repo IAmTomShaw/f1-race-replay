@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>F1 3D Race Replay — Pit Wall (Three.js)</title>
-  <link rel="stylesheet" href="/static/styles.css?v=9" />
+  <link rel="stylesheet" href="/static/styles.css?v=10" />
   <script type="importmap">
     {
       "imports": {
@@ -13,8 +13,8 @@
       }
     }
   </script>
-  <link rel="modulepreload" href="/static/app.js?v=14" />
-  <link rel="modulepreload" href="/static/scene3d.js?v=9" />
+  <link rel="modulepreload" href="/static/app.js?v=15" />
+  <link rel="modulepreload" href="/static/scene3d.js?v=10" />
   <link rel="modulepreload" href="/static/vendor/three/three.module.js" />
   <link rel="modulepreload" href="/static/vendor/three/three.core.js" />
   <link rel="modulepreload" href="/static/vendor/three/addons/controls/OrbitControls.js" />
@@ -101,6 +101,10 @@
         <button id="toggle-crowds" class="chip-btn active" title="Grandstands, fans and flags">Crowds</button>
         <button id="toggle-weather" class="chip-btn active" title="Rain, clouds and weather lighting in 3D">Weather</button>
         <button id="toggle-cinematic" class="chip-btn active" aria-pressed="true" title="Tyre particles, volumetric lighting, motion blur and color grading">Cinematic</button>
+        <button id="toggle-bloom" class="chip-btn active" aria-pressed="true" title="Glow around the sun, lamps and sparks (needs Cinematic)">Bloom</button>
+        <button id="toggle-ssr" class="chip-btn active" aria-pressed="true" title="Screen-space reflections on the road and water, strongest when wet (needs Cinematic)">Reflections</button>
+        <button id="toggle-gi" class="chip-btn active" aria-pressed="true" title="Screen-space global illumination: bounced light and ambient occlusion (needs Cinematic)">Global Light</button>
+        <button id="toggle-clouds" class="chip-btn active" aria-pressed="true" title="Volumetric clouds that follow the weather (needs Cinematic)">3D Clouds</button>
         <button id="toggle-hdri" class="chip-btn active" aria-pressed="true" title="Physically-based procedural HDRI sky &amp; IBL reflections">HDRI Sky</button>
         <button id="toggle-shadows" class="chip-btn active" aria-pressed="true" title="Focus-tracked soft PCF shadows &amp; car contact AO">Soft Shadows</button>
         <button id="toggle-terrain" class="chip-btn active" aria-pressed="true" title="Real-time wheel ruts &amp; berms (Shift+Drag in Orbit to sculpt, Shift+Alt+Drag to raise)">Terrain Deform</button>
@@ -274,6 +278,6 @@
     </div>
   </div>
 
-  <script type="module" src="/static/app.js?v=14"></script>
+  <script type="module" src="/static/app.js?v=15"></script>
 </body>
 </html>

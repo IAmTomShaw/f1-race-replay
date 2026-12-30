@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   buildEquirectangularHdriBuffer,
   computeHdriSkyParams,
+  skylightParams,
   hdriStateSignature,
   sampleHdriRadiance,
 } from "../../src/web/static/hdri-sky-model.js";
@@ -67,4 +68,12 @@ test("hdriStateSignature stays stable for tiny jitter and changes on meaningful 
 
   assert.equal(a, b);
   assert.notEqual(a, c);
+});
+
+test("skylightParams keeps the sky's brightness but takes most of the blue out", () => {
+  const params = computeHdriSkyParams({ skyColor: [0.33, 0.62, 0.86], daylight: 1, cloudCover: 0 });
+  const light = skylightParams(params);
+  const luma = ([r, g, b]) => r * 0.2126 + g * 0.7152 + b * 0.0722;
+  assert.ok(Math.abs(luma(light.zenith) - luma(params.zenith)) < 1e-9);
+  assert.ok(light.zenith[2] / light.zenith[0] < (params.zenith[2] / params.zenith[0]) / 2);
 });

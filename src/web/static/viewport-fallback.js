@@ -37,6 +37,7 @@ export class NullScene3D {
   setShowTerrainDeformation() {}
   resetTerrainDeformation() {}
   setShowSuspension() {}
+  setLightingEffect() {}
   selectedSuspensionState() {
     return null;
   }

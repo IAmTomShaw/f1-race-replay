@@ -64,7 +64,8 @@ function addBarriers(group, track, segments, barrier, heightAt) {
   const posts = [];
   const n = track.x.length;
   const metresPerPoint = (track.length_m || n * 4) / n;
-  const { tileM } = SURFACES.concrete;
+  const surface = barrier.wall ? "concrete" : "metal";
+  const { tileM } = SURFACES[surface];
   const postSpacing = Math.max(1, Math.round(n * 11 / (track.length_m || n * 4)));
   for (const { a, b } of segments) {
     const startM = a.index * metresPerPoint;
@@ -90,6 +91,9 @@ function addBarriers(group, track, segments, barrier, heightAt) {
       for (const rail of [0.23, 0.48]) {
         face(solid, at(a, rail, -0.11), at(b, rail, -0.11), at(b, rail + 0.14, -0.11), at(a, rail + 0.14, -0.11));
         face(solid, at(a, rail + 0.14, -0.11), at(b, rail + 0.14, -0.11), at(b, rail + 0.14, 0.09), at(a, rail + 0.14, 0.09));
+        for (const [v0, v1] of [[rail, rail + 0.14], [rail + 0.14, rail + 0.34]]) {
+          faceUv(solidUv, startM / tileM, endM / tileM, v0 / tileM, v1 / tileM);
+        }
       }
     }
     if (barrier.fence) {
@@ -102,12 +106,12 @@ function addBarriers(group, track, segments, barrier, heightAt) {
   }
 
   meshFromFaces(group, barrier.wall ? "Concrete walls" : "Steel guardrails", solid, new THREE.MeshStandardMaterial({
-    ...(barrier.wall ? surfaceMaps("concrete") : {}),
+    ...surfaceMaps(surface),
     color: barrier.wall ? 0xb9b8b1 : 0xadb9bd,
     metalness: barrier.wall ? 0 : 0.44,
-    roughness: barrier.wall ? 1 : 0.45,
+    roughness: barrier.wall ? 1 : 0.6,
     side: THREE.DoubleSide,
-  }), barrier.wall ? solidUv : undefined);
+  }), solidUv);
   if (barrier.fence) {
     meshFromFaces(group, "Catch fencing", wire, new THREE.MeshStandardMaterial({
       map: fenceMap(), alphaTest: 0.4, roughness: 0.9, side: THREE.DoubleSide,

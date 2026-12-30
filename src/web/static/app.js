@@ -1,10 +1,10 @@
-import { F1Scene3D } from "/static/scene3d.js?v=9";
+import { F1Scene3D } from "/static/scene3d.js?v=10";
 import {
   NullScene3D,
   WEBGL_UNAVAILABLE_MESSAGE,
   showViewportNotice,
   watchContextLoss,
-} from "/static/viewport-fallback.js?v=5";
+} from "/static/viewport-fallback.js?v=6";
 import { WeatherHud } from "/static/weather-hud.js";
 import { conditionAt } from "/static/weather-model.js";
 import { carTelemetryAt, firstFrameAtLap } from "/static/frame-telemetry.js?v=2";
@@ -165,6 +165,10 @@ class PitWall3DApp {
     this._bindToggle("toggle-crowds", (on) => this.scene3d.setShowCrowds(on));
     this._bindToggle("toggle-weather", (on) => this.scene3d.setShowWeather(on));
     this._bindToggle("toggle-cinematic", (on) => this.scene3d.setShowCinematic(on));
+    this._bindToggle("toggle-bloom", (on) => this.scene3d.setLightingEffect("bloom", on));
+    this._bindToggle("toggle-ssr", (on) => this.scene3d.setLightingEffect("reflections", on));
+    this._bindToggle("toggle-gi", (on) => this.scene3d.setLightingEffect("globalIllumination", on));
+    this._bindToggle("toggle-clouds", (on) => this.scene3d.setLightingEffect("clouds", on));
     this._bindToggle("toggle-hdri", (on) => this.scene3d.setShowHdriSky(on));
     this._bindToggle("toggle-shadows", (on) => this.scene3d.setShowSoftShadows(on));
     this._bindToggle("toggle-terrain", (on) => this.scene3d.setShowTerrainDeformation(on));
