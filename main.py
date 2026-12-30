@@ -211,6 +211,10 @@ if __name__ == "__main__":
     cli_load()
     sys.exit(0)
 
+  if "--desktop" in sys.argv:
+    from src.web.desktop import run_desktop_app
+    sys.exit(run_desktop_app())
+
   if "--web" in sys.argv:
     from src.web.server import run_web_server
     web_port = 8765

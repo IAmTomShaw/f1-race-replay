@@ -147,6 +147,19 @@ Each venue has trackside structures, marshal shelters, and walls or guardrails w
 
 Choose **Demo Track** for the instant showcase.
 
+The 3D view and its calculations are written in C++ (see [cpp/README.md](./cpp/README.md)) and run in the browser as WebAssembly. The compiled files are part of the project, so there is nothing to build. The earlier Three.js version is still there: open `http://127.0.0.1:8765/?renderer=three`.
+
+#### Desktop app
+
+The same replay also runs in its own window, without a browser, on macOS and Linux. Build it once, then start it:
+
+```bash
+brew install cmake sdl3        # macOS; on Linux install CMake, SDL 3 and libcurl
+cmake -S cpp -B cpp/build
+cmake --build cpp/build --parallel
+python main.py --desktop
+```
+
 **Cinematic** is on by default in the 3D display controls. It adds tyre spray in wet conditions, dust during hard braking on dry tracks, sunlit haze, motion blur, and color grading that adapts to the weather and time of day.
 
 **DEFAULT GUI MENU:** To use the new GUI menu system, you can simply run:
