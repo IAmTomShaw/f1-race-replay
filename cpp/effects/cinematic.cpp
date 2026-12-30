@@ -30,7 +30,12 @@ Cinematic::Cinematic(gfx::Renderer& renderer)
     : renderer_(renderer),
       frame_({.depth = gfx::DepthKind::Texture, .samples = supportedSamples()}),
       motion_({.format = gfx::PixelFormat::Bytes, .isLinear = false}),
-      composite_(kComposite) {
+      composite_(kComposite),
+      present_(R"(
+        varying vec2 vUv;
+        uniform sampler2D source;
+        void main() { gl_FragColor = texture2D(source, vUv); }
+      )") {
   boxMaterial_ = gfx::share(gfx::Material{.shading = gfx::Shading::Custom, .side = gfx::Side::Double, .testsDepth = false, .writesDepth = false, .vertexCode = kCarMotionVertex, .fragmentCode = kCarMotionFragment});
 }
 
@@ -108,13 +113,14 @@ Uniforms Cinematic::frameUniforms(const gfx::Scene& scene, const gfx::Camera& ca
       {"daylight", float(a.daylight)},
       {"sunStrength", float(a.sunIntensity * 0.45)},
       {"cloudCover", float(a.cloudCover)},
+      {"rainAmount", float(a.rainAmount)},
   };
 }
 
-void Cinematic::drawEffects(const gfx::Camera& camera, const Uniforms& frame, const Atmosphere& atmosphere, double dt) {
+void Cinematic::drawEffects(gfx::Scene& scene, const gfx::Camera& camera, const Uniforms& frame, const Atmosphere& atmosphere, double dt) {
   if (switches.hasClouds) clouds_.draw(frame, atmosphere, dt);
   if (switches.hasGlobalIllumination) illumination_.draw(frame);
-  if (switches.hasReflections) reflections_.draw(camera, frame);
+  if (switches.hasReflections) reflections_.draw(renderer_, scene, camera, frame, dt);
   if (switches.hasBloom) bloom_.draw(frame_, switches.hasClouds ? clouds_.texture() : nullptr);
 }
 
@@ -132,7 +138,7 @@ void Cinematic::draw(gfx::Scene& scene, const gfx::Camera& camera, const Atmosph
   glClearColor(0, 0, 0, 1);
   glClear(GL_COLOR_BUFFER_BIT);
   if (boxes_ && boxes_->mesh->instances->count > 0) renderer_.renderOver(boxScene_, camera, motion_);
-  drawEffects(camera, u, a, dt);
+  drawEffects(scene, camera, u, a, dt);
 
   u["bounceLight"] = illumination_.texture();
   u["reflections"] = reflections_.texture();
@@ -150,7 +156,16 @@ void Cinematic::draw(gfx::Scene& scene, const gfx::Camera& camera, const Atmosph
   u["hazeDensity"] = float(0.00075 + 0.0010 * a.wetness + 0.0005 * a.cloudCover);
   u["wetness"] = float(a.wetness);
   u["toneMappingExposure"] = float(renderer_.exposure);
-  composite_.draw(nullptr, u, renderer_.windowWidth(), renderer_.windowHeight());
+  // On high-DPI displays, march the lighting rays once per scene pixel.
+  // Upscale only the finished color. The HUD still draws at display resolution.
+  const int width = renderer_.windowWidth(), height = renderer_.windowHeight();
+  if (frame_.width() < width || frame_.height() < height) {
+    graded_.resize(frame_.width(), frame_.height());
+    composite_.draw(&graded_, u);
+    present_.draw(nullptr, {{"source", graded_.color()}}, width, height);
+  } else {
+    composite_.draw(nullptr, u, width, height);
+  }
 
   renderer_.stats = sceneStats;
   previousViewProjection_ = camera.projection() * camera.view();

@@ -40,20 +40,23 @@ class GlobalIllumination {
 struct MirrorSurface {
   gfx::NodePtr node;
   std::function<double()> shine;
+  std::function<gfx::MirrorPlane()> plane;
 };
 
-/** Reflections of what is on screen, on the road (more so when wet) and on open water. */
+/** A mirrored view for the shiniest plane, with screen-space tracing elsewhere. */
 class Reflections {
  public:
   Reflections();
   void resize(int width, int height);
   void setSurfaces(std::vector<MirrorSurface> surfaces) { surfaces_ = std::move(surfaces); }
   int surfaceCount() const { return int(surfaces_.size()); }
-  void draw(const gfx::Camera& camera, const gfx::Uniforms& frame);
+  void draw(gfx::Renderer& renderer, gfx::Scene& scene, const gfx::Camera& camera,
+            const gfx::Uniforms& frame, double dt);
   const gfx::TexturePtr& texture() const { return target_.color(); }
 
  private:
-  gfx::RenderTarget mask_, target_;
+  gfx::RenderTarget mask_, target_, planar_;
+  double rainTime_ = 0;
   gfx::Program maskProgram_;
   gfx::ScreenPass trace_;
   std::vector<MirrorSurface> surfaces_;

@@ -18,6 +18,9 @@ class Renderer {
 
   /** Null draws to the window, tone mapped and in sRGB; targets get linear light. */
   void render(Scene& scene, const Camera& camera, const RenderTarget* target);
+  /** Mirror opaque geometry using the sun depth from the main view. */
+  Mat4 renderMirror(Scene& scene, const Camera& camera, const MirrorPlane& plane,
+                    const Mesh& receiver, const RenderTarget& target);
   /** Adds an unlit scene to a target without clearing it or redrawing shadows. */
   void renderOver(Scene& scene, const Camera& camera, const RenderTarget& target);
   void setWindowSize(int width, int height);
@@ -42,6 +45,7 @@ class Renderer {
     const Camera& camera;
     Mat4 view, projection;
     bool isToScreen;
+    const MirrorPlane* clip = nullptr;
   };
 
   void collectAll(Scene& scene, const Mat4& viewProjection);
@@ -49,7 +53,7 @@ class Renderer {
   void drawShadows(Scene& scene);
   void drawItems(const std::vector<Item>& items, const View& view);
   void drawMesh(const Item& item, const View& view, Program& program, bool isNewMaterial);
-  Program& programFor(const Mesh& mesh, bool isToScreen);
+  Program& programFor(const Mesh& mesh, const View& view);
   void setFrameUniforms(Program& program, const View& view);
   void setMaterial(Program& program, const Material& material);
   void applyState(const Material& material, Side side);
@@ -58,7 +62,7 @@ class Renderer {
 
   std::unordered_map<uint32_t, std::unique_ptr<Program>> programs_;
   std::unordered_map<std::string, std::unique_ptr<Program>> customPrograms_;
-  Program depthProgram_, instancedDepthProgram_;
+  std::unordered_map<uint32_t, std::unique_ptr<Program>> depthPrograms_;
   RenderTarget shadowMap_;
   Mat4 shadowMatrix_;
   TexturePtr dfgTable_, noSky_;

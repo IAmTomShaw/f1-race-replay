@@ -142,9 +142,13 @@ void main() {
 
 const std::string kMirrorMaskVertex = R"(
 varying vec3 vNormal;
+uniform vec3 planeNormal;
+uniform float planeOffset;
+varying float planeDistance;
 varying float vEye;
 void main() {
-  vNormal = mat3(modelMatrix) * normal;
+  planeDistance = dot((modelMatrix * vec4(position, 1.0)).xyz, planeNormal) - planeOffset;
+  vNormal = normalMatrix * normal;
   vec4 view = modelViewMatrix * vec4(position, 1.0);
   vEye = -view.z;
   gl_Position = projectionMatrix * view;
@@ -154,13 +158,16 @@ void main() {
 const std::string kMirrorMaskFragment = kDepthHelpers + R"(
 uniform vec2 maskSize;
 uniform float shine;
+uniform float planarWeight;
+varying float planeDistance;
 varying vec3 vNormal;
 varying float vEye;
 void main() {
   float seen = eyeDepth(texture2D(sceneDepth, gl_FragCoord.xy / maskSize).r);
   if (abs(seen - vEye) > 0.12 + vEye * 0.012) discard;
   vec3 n = normalize(vNormal);
-  gl_FragColor = vec4((n.y < 0.0 ? -n : n) * 0.5 + 0.5, shine);
+  float fit = 1.0 - smoothstep(0.08, 0.65, abs(planeDistance));
+  gl_FragColor = vec4((n.y < 0.0 ? -n.xz : n.xz) * 0.5 + 0.5, fit * planarWeight, shine);
 }
 )";
 
@@ -168,11 +175,26 @@ const std::string kMirrorTrace = kDepthHelpers + R"(
 varying vec2 vUv;
 uniform sampler2D sceneColor;
 uniform sampler2D mask;
+uniform sampler2D planarImage;
+uniform mat4 mirrorProjection;
+uniform float rainAmount, rainTime;
 uniform mat4 viewProjection;
 uniform vec3 viewOrigin;
 
 float ripple(vec2 p) {
   return sin(p.x * 3.1 + sin(p.y * 2.3)) * sin(p.y * 2.7 + sin(p.x * 1.9));
+}
+
+// Expanding rings at randomized, world-locked impact sites.
+vec2 impacts(vec2 p) {
+  vec2 cell = floor(p);
+  float seed = fract(sin(dot(cell, vec2(71.1, 113.7))) * 317.43);
+  vec2 center = 0.3 + 0.4 * fract(vec2(13.7, 37.9) * seed);
+  vec2 delta = fract(p) - center;
+  float r = length(delta);
+  float age = fract(rainTime * 2.0 + seed);
+  float wave = (r - 0.29 * age) * 70.0;
+  return delta / max(r, 0.001) * sin(wave) * exp(-wave * wave * 0.16) * (1.0 - age);
 }
 
 void main() {
@@ -183,12 +205,27 @@ void main() {
   vec3 view = p - viewOrigin;
   float range = length(view);
   view /= range;
-  vec3 n = surface.rgb * 2.0 - 1.0;
-  n.xz += vec2(ripple(p.xz), ripple(p.zx + 7.3)) * 0.012;
+  vec2 slope = surface.rg * 2.0 - 1.0;
+  vec3 n = vec3(slope.x, sqrt(max(0.0, 1.0 - dot(slope, slope))), slope.y);
+  vec2 distortion = vec2(ripple(p.xz), ripple(p.zx + 7.3)) * 0.012;
+  if (rainAmount > 0.01 && range < 55.0) {
+    distortion += impacts(p.xz * 1.4) * 0.12 * rainAmount * (1.0 - smoothstep(18.0, 55.0, range));
+  }
+  n.xz += distortion;
   n = normalize(n);
   vec3 ray = reflect(view, n);
-  if (ray.y < 0.0) return;
   float fresnel = 0.05 + 0.95 * pow(1.0 - max(0.0, dot(-view, n)), 4.0);
+  float strength = surface.a * mix(0.22, 1.0, fresnel);
+  if (surface.b > 0.0) {
+    vec4 projected = mirrorProjection * vec4(p, 1.0);
+    vec2 uv = projected.xy / projected.w * 0.5 + 0.5 + distortion * 0.18;
+    if (projected.w > 0.0 && all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
+      vec4 reflected = texture(planarImage, uv);
+      gl_FragColor = vec4(min(reflected.rgb, vec3(12.0)), strength * surface.b * reflected.a);
+      if (surface.b * reflected.a > 0.98) return;
+    }
+  }
+  if (ray.y < 0.0) return;
 
   float stride = 0.25 + range * 0.006;
   float travelled = stride * (0.4 + pixelNoise(gl_FragCoord.xy));
@@ -211,7 +248,8 @@ void main() {
       if (texture2D(mask, uv).a > 0.02 && high < 1.5) return;
       vec2 border = smoothstep(vec2(0.0), vec2(0.12), uv) * smoothstep(vec2(0.0), vec2(0.12), 1.0 - uv);
       float fade = border.x * border.y * (1.0 - smoothstep(60.0, 190.0, high));
-      gl_FragColor = vec4(min(texture2D(sceneColor, uv).rgb, vec3(12.0)), surface.a * mix(0.22, 1.0, fresnel) * fade);
+      vec4 hit = vec4(min(texture2D(sceneColor, uv).rgb, vec3(12.0)), strength * fade);
+      gl_FragColor = mix(hit, gl_FragColor, gl_FragColor.a / max(strength, 0.001));
       return;
     }
     before = travelled;

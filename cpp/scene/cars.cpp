@@ -173,13 +173,13 @@ SafetyCar::SafetyCar(Node& parent) : group(parent.addGroup()) {
   const NodePtr body = group->addMesh(gfx::share(gfx::box(1.96, 0.56, 4.7)), gfx::share(Material{.color = hex(0xd8dee9), .roughness = 0.22, .metalness = 0.72}));
   gfx::shadowed(body, true, false)->position = {0, 0.42, 0};
   group->addMesh(gfx::share(gfx::box(1.62, 0.46, 2.2)), gfx::share(Material{.color = hex(0x111822), .roughness = 0.15, .metalness = 0.8}))->position = {0, 0.88, -0.2};
-  lights_ = gfx::share(Material{.shading = gfx::Shading::Unlit, .color = hex(0xffa000)});
+  lights_ = gfx::share(Material{.color = hex(0xffa000), .roughness = 0.2});
   group->addMesh(gfx::share(gfx::box(1.25, 0.12, 0.24)), lights_)->position = {0, 1.16, -0.15};
 }
 
 void SafetyCar::flash(bool isBright) {
   isBright_ = isBright;
-  lights_->color = hex(isBright ? 0xffb300 : 0xff5500);
+  lights_->emissive = hex(isBright ? 0xffb300 : 0xff5500) * (isBright ? 6.0 : 0.55);
 }
 
 }  // namespace f1

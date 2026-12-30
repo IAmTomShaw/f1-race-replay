@@ -66,6 +66,7 @@ void GlobalIllumination::draw(const Uniforms& frame) {
 Reflections::Reflections()
     : mask_({.format = gfx::PixelFormat::Bytes, .isLinear = false}),
       target_(gfx::TargetOptions{}),
+      planar_({.depth = gfx::DepthKind::Texture}),
       maskProgram_("", kMirrorMaskVertex, kMirrorMaskFragment),
       trace_(kMirrorTrace) {}
 
@@ -74,7 +75,31 @@ void Reflections::resize(int width, int height) {
   target_.resize(part(width, 2), part(height, 2));
 }
 
-void Reflections::draw(const gfx::Camera& camera, const Uniforms& frame) {
+void Reflections::draw(gfx::Renderer& renderer, gfx::Scene& scene, const gfx::Camera& camera,
+                       const Uniforms& frame, double dt) {
+  // Budget one half-resolution capture. Dry asphalt alone uses screen-space reflections.
+  const MirrorSurface* active = nullptr;
+  gfx::MirrorPlane plane;
+  double best = 0.1;
+  for (const MirrorSurface& surface : surfaces_) {
+    const double shine = surface.shine();
+    if (shine <= best || !surface.node->isVisible) continue;
+    const auto candidate = surface.plane();
+    if (candidate.signedDistance(camera.position) <= 0.05) continue;
+    best = shine;
+    active = &surface;
+    plane = candidate;
+  }
+  Uniforms trace = frame;
+  if (active) {
+    planar_.resize(mask_.width(), mask_.height());
+    trace["mirrorProjection"] = renderer.renderMirror(scene, camera, plane, *active->node->mesh, planar_);
+  }
+  rainTime_ = std::fmod(rainTime_ + dt, 1024.0);
+  trace["rainTime"] = float(rainTime_);
+  trace["planarImage"] = active ? planar_.color() : mask_.color();
+  trace["mask"] = mask_.color();
+
   mask_.bind();
   glClearColor(0, 0, 0, 0);
   glClear(GL_COLOR_BUFFER_BIT);
@@ -87,14 +112,19 @@ void Reflections::draw(const gfx::Camera& camera, const Uniforms& frame) {
   maskProgram_.set("maskSize", Vec2{double(mask_.width()), double(mask_.height())});
   const gfx::Mat4 view = camera.view();
   for (const MirrorSurface& surface : surfaces_) {
+    if (!surface.node->isVisible) continue;
+    maskProgram_.set("planarWeight", &surface == active ? 1.0 : 0.0);
+    maskProgram_.set("planeNormal", plane.normal);
+    maskProgram_.set("planeOffset", plane.offset);
     maskProgram_.set("modelMatrix", surface.node->world);
+    glUniformMatrix3fv(maskProgram_.location("normalMatrix"), 1, GL_FALSE, gfx::normalMatrix(surface.node->world).data());
     maskProgram_.set("modelViewMatrix", view * surface.node->world);
     maskProgram_.set("shine", surface.shine());
     if (!surface.node->mesh->vertexArray) continue;  // not drawn yet
     glBindVertexArray(surface.node->mesh->vertexArray.id());
     glDrawElements(GL_TRIANGLES, surface.node->mesh->geometry->elementCount(), GL_UNSIGNED_INT, nullptr);
   }
-  trace_.draw(&target_, with(frame, {{"mask", mask_.color()}}));
+  trace_.draw(&target_, trace);
 }
 
 // ---- Clouds ----

@@ -13,33 +13,45 @@ struct CarMotion {
   double bottoming = 0, chassisHeave = 0;
 };
 
+/** Fixed ring of spawn records. Only new vertices are uploaded. The shader
+ * evaluates each trajectory from its birth time, including on a paused frame. */
+class ParticleStream {
+ public:
+  ParticleStream(gfx::Node& parent, int capacity, gfx::Primitive primitive, gfx::Material material);
+  void advance(double dt);
+  void spawn(Vec3 origin, Vec3 velocity, double life, double parameter);
+  void reset();
+  int count() const;
+  void setVisible(bool visible) { node_->isVisible = visible; }
+  gfx::Uniforms& uniforms() { return node_->mesh->material->uniforms; }
+
+ private:
+  gfx::NodePtr node_;
+  std::vector<double> expires_;
+  int verticesPerParticle_, next_ = 0;
+  double time_ = 0, lastExpiry_ = 0;
+};
+
 /** Spray from wet roads and dust from locked wheels. */
 class Particles {
  public:
   explicit Particles(gfx::Node& parent);
   void reset();
-  void setVisible(bool isVisible) { node_->isVisible = isVisible; }
+  void setVisible(bool isVisible) { stream_.setVisible(isVisible); }
   /** @param pixelsPerMetre size in pixels of one metre, one metre from the camera */
   void update(double dt, double pixelsPerMetre, Vec3 cameraPosition, const std::vector<CarMotion>& cars, double wetness, Vec3 wind);
-  int count() const { return int(pool_.size()); }
+  int count() const { return stream_.count(); }
 
  private:
-  struct Particle {
-    Vec3 position, velocity;
-    double floor, age, life, size;
-    bool isSpray;
-  };
   struct Emitter {
     Vec3 position;
     double credit = 0;
     bool isReady = false;
   };
-  void age(double dt, Vec3 wind);
   void emit(Emitter& emitter, const CarMotion& car, double dt, Vec3 cameraPosition, double wetness);
   void spawn(const CarMotion& car, Vec3 previous, double fraction, bool isSpray);
 
-  gfx::NodePtr node_;
-  std::vector<Particle> pool_;
+  ParticleStream stream_;
   std::vector<Emitter> emitters_;
   gfx::Random random_{11};
 };
@@ -49,16 +61,14 @@ class Sparks {
  public:
   explicit Sparks(gfx::Node& parent);
   void reset();
-  void setVisible(bool isVisible) { node_->isVisible = isVisible; }
+  void setVisible(bool isVisible) { stream_.setVisible(isVisible); }
   void update(double dt, Vec3 cameraPosition, const std::vector<CarMotion>& cars, double wetness);
-  int count() const { return int(sparks_.size()); }
+  int count() const { return stream_.count(); }
 
  private:
-  Spark spawn(const CarMotion& car);
-  void upload();
+  void spawn(const CarMotion& car);
 
-  gfx::NodePtr node_;
-  std::vector<Spark> sparks_;
+  ParticleStream stream_;
   std::vector<double> credit_;
   gfx::Random random_{23};
 };

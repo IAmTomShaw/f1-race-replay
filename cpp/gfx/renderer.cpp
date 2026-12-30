@@ -12,14 +12,14 @@ enum Unit { kMapUnit, kNormalMapUnit, kOrmUnit, kSkyUnit, kShadowUnit, kDfgUnit 
 enum Flag : uint32_t {
   kInstanced = 1, kInstanceColors = 2, kVertexColors = 4, kHasMap = 8, kHasNormalMap = 16, kHasOrm = 32, kAlphaTest = 64,
   kDoubleSided = 128, kIsTransparent = 256, kIsSprite = 512, kToScreen = 1024, kToneMapped = 2048,
-  kCoated = 4096, kLambert = 8192, kUnlit = 16384,
+  kCoated = 4096, kLambert = 8192, kUnlit = 16384, kMirror = 32768,
 };
 
 constexpr std::pair<uint32_t, const char*> kDefines[] = {
     {kInstanced, "INSTANCED"}, {kInstanceColors, "INSTANCE_COLORS"}, {kVertexColors, "VERTEX_COLORS"}, {kHasMap, "HAS_MAP"},
     {kHasNormalMap, "HAS_NORMAL_MAP"}, {kHasOrm, "HAS_ORM"}, {kAlphaTest, "ALPHA_TEST"}, {kDoubleSided, "DOUBLE_SIDED"},
     {kIsTransparent, "TRANSPARENT"}, {kIsSprite, "SPRITE"}, {kToScreen, "TO_SCREEN"}, {kToneMapped, "TONE_MAPPED"},
-    {kCoated, "COATED"}, {kLambert, "LAMBERT"}, {kUnlit, "UNLIT"},
+    {kCoated, "COATED"}, {kLambert, "LAMBERT"}, {kUnlit, "UNLIT"}, {kMirror, "MIRROR_PASS"},
 };
 
 uint32_t flagsFor(const Mesh& mesh, bool isToScreen) {
@@ -113,9 +113,7 @@ constexpr GLenum kPrimitives[] = {GL_TRIANGLES, GL_LINES, GL_LINE_STRIP, GL_POIN
 }  // namespace
 
 Renderer::Renderer()
-    : depthProgram_("", kDepthVertex, kDepthFragment),
-      instancedDepthProgram_("#define INSTANCED\n", kDepthVertex, kDepthFragment),
-      shadowMap_({.depth = DepthKind::Compare, .hasColor = false}),
+    : shadowMap_({.depth = DepthKind::Compare, .hasColor = false}),
       dfgTable_(makeDfgTable()),
       noSky_(blackCube()) {
   shadowMap_.resize(kShadowMapSize, kShadowMapSize);
@@ -194,8 +192,20 @@ void Renderer::drawShadows(Scene& scene) {
     Mesh& mesh = *item.mesh;
     const Sphere& local = mesh.geometry->boundingSphere();
     if (mesh.isCulled && !frustum.intersects({transformPoint(*item.world, local.centre), local.radius * maxScale(*item.world)})) continue;
-    Program& program = mesh.instances ? instancedDepthProgram_ : depthProgram_;
+    const Material& m = *mesh.material;
+    uint32_t flags = mesh.instances ? kInstanced : 0;
+    if (m.alphaTest > 0 && m.map) flags |= kAlphaTest;
+    auto& shader = depthPrograms_[flags];
+    if (!shader) shader = std::make_unique<Program>(definesFor(flags), kDepthVertex, kDepthFragment);
+    Program& program = *shader;
     program.use();
+    if (flags & kAlphaTest) {
+      program.set("map", kMapUnit);
+      program.set("mapRepeat", m.mapRepeat);
+      program.set("alphaTest", m.alphaTest);
+      program.set("opacity", m.opacity);
+      m.map->bind(kMapUnit);
+    }
     if (program.frame != frame_) program.set("projectionMatrix", projection);
     program.frame = frame_;
     program.set("modelViewMatrix", view * *item.world);
@@ -211,9 +221,10 @@ void Renderer::drawShadows(Scene& scene) {
   }
 }
 
-Program& Renderer::programFor(const Mesh& mesh, bool isToScreen) {
+Program& Renderer::programFor(const Mesh& mesh, const View& view) {
   const Material& m = *mesh.material;
-  const uint32_t flags = flagsFor(mesh, isToScreen);
+  // Keep discard out of opaque main-view shaders so early depth tests can run.
+  const uint32_t flags = flagsFor(mesh, view.isToScreen) | (view.clip ? kMirror : 0);
   if (m.shading != Shading::Custom && m.vertexCode.empty()) {
     auto& program = programs_[flags];
     if (!program) {
@@ -241,6 +252,10 @@ void Renderer::setFrameUniforms(Program& p, const View& v) {
   p.set("viewMatrix", v.view);
   p.set("projectionMatrix", v.projection);
   p.set("cameraPosition", v.camera.position);
+  if (v.clip) {
+    p.set("clipNormal", v.clip->normal);
+    p.set("clipOffset", v.clip->offset);
+  }
   p.set("toneMappingExposure", exposure);
   p.set("fogColor", v.isToScreen ? toSrgb(s.fogColor) : s.fogColor);
   p.set("fogDensity", s.fogDensity);
@@ -340,7 +355,7 @@ void Renderer::drawItems(const std::vector<Item>& items, const View& view) {
   const Material* lastMaterial = nullptr;
   const Program* lastProgram = nullptr;
   for (const Item& item : items) {
-    Program& program = programFor(*item.mesh, view.isToScreen);
+    Program& program = programFor(*item.mesh, view);
     const bool isNewProgram = &program != lastProgram;
     if (isNewProgram) {
       program.use();
@@ -376,6 +391,32 @@ void Renderer::renderOver(Scene& scene, const Camera& camera, const RenderTarget
   target.bind();
   drawItems(solid_, view);
   glBindVertexArray(0);
+}
+
+Mat4 Renderer::renderMirror(Scene& scene, const Camera& camera, const MirrorPlane& plane,
+                            const Mesh& receiver, const RenderTarget& target) {
+  const Mat4 flip = plane.reflection();
+  Camera reflected = camera;
+  reflected.position = transformPoint(flip, camera.position);
+  const View view{scene, reflected, camera.view() * flip, camera.projection(), false, &plane};
+  const Mat4 viewProjection = view.projection * view.view;
+  collectAll(scene, viewProjection);
+  std::erase_if(solid_, [&](const Item& item) {
+    return item.mesh == &receiver || item.mesh->material->shading == Shading::Custom;
+  });
+  target.bind();
+  glDepthMask(GL_TRUE);
+  // Alpha zero leaves sky reflections to the prefiltered environment map.
+  glClearColor(0, 0, 0, 0);
+  glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+  (scene.skyLight ? scene.skyLight : noSky_)->bind(kSkyUnit);
+  shadowMap_.depth()->bind(kShadowUnit);
+  dfgTable_->bind(kDfgUnit);
+  glFrontFace(GL_CW);
+  drawItems(solid_, view);
+  glFrontFace(GL_CCW);
+  glBindVertexArray(0);
+  return viewProjection;
 }
 
 void Renderer::render(Scene& scene, const Camera& camera, const RenderTarget* target) {

@@ -6,6 +6,7 @@
 #include <nlohmann/json.hpp>
 
 #include "input.hpp"
+#include "renderer.hpp"
 #include "replay_service.hpp"
 #include "scene_report.hpp"
 #include "window.hpp"
@@ -387,6 +388,60 @@ void checkRace(Desk& desk, int year, int round, const std::string& pictures) {
   }
 }
 
+// A two-texel fence has a hole on the left and solid red on the right.
+// A green card below the road would fill the hole without mirror clipping.
+void checkMirrorAndShadow() {
+  using namespace f1::gfx;
+  Renderer renderer;
+  Scene scene;
+  scene.sunPosition = {0, 1, 6};
+  scene.sunTarget = {0, 1, 0};
+  scene.sunShadow = {.halfExtent = 2, .near = 1, .far = 10};
+  Camera camera;
+  camera.position = {0, 2, 6};
+  camera.lookAt({0, -1, 0});
+  const uint8_t rgba[] = {255, 0, 0, 0, 255, 0, 0, 255};
+  auto fence = share(Material{.shading = Shading::Unlit, .map = imageTexture(rgba, 2, 1, {}),
+                              .alphaTest = 0.5, .side = Side::Double});
+  auto copies = Instances::withCapacity(1, false);
+  copies.setMatrix(0, translation({0, 1, 0}));
+  copies.count = 1;
+  shadowed(scene.root.addInstances(share(plane(2, 1)), fence, std::move(copies)));
+  const auto green = share(Material{.shading = Shading::Unlit, .color = {0, 1, 0}});
+  scene.root.addMesh(share(plane(2, 0.6)), green)->position = {0, -0.5, 3};
+  const auto road = scene.root.addMesh(share(box(8, 0.1, 8)), green);
+  RenderTarget target({.depth = DepthKind::Texture});
+  target.resize(128, 128);
+  renderer.render(scene, camera, &target);
+  const auto projection = renderer.renderMirror(scene, camera, {}, *road->mesh, target);
+  const auto pixel = [&](double x) {
+    const auto p = transformPoint(projection, {x, 1, 0});
+    std::array<float, 4> color{};
+    glReadPixels(int((p.x + 1) * 64), int((p.y + 1) * 64), 1, 1, GL_RGBA, GL_FLOAT, color.data());
+    return color;
+  };
+  const auto solid = pixel(0.5);
+  check("planar reflection shows the solid fence", solid[0] > 0.9 && solid[1] < 0.1);
+  check("mirror clips the road and objects below the cutout", pixel(-0.5)[3] < 0.01);
+
+  GLuint id;
+  glGenFramebuffers(1, &id);
+  FramebufferHandle depthReader(id);
+  glBindFramebuffer(GL_FRAMEBUFFER, id);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, renderer.shadowDepth()->id(), 0);
+  glDrawBuffer(GL_NONE);
+  glReadBuffer(GL_NONE);
+  const auto depth = [&](double x) {
+    const auto p = transformPoint(renderer.shadowMatrix(), {x, 1, 0});
+    float value = 0;
+    glReadPixels(int(p.x * Renderer::kShadowMapSize), int(p.y * Renderer::kShadowMapSize),
+                 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &value);
+    return value;
+  };
+  check("only the opaque half casts a shadow", depth(-0.5) > 0.99 && depth(0.5) < 0.9);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
 void checkTimes() {
   const auto is = [](const char* text, std::optional<double> want) { return parseIsoTime(text) == want; };
   check("reads ISO times", is("1970-01-02", 86400) && is("2024-02-29T12:30:00Z", 1709209800) && is("2024-02-29T14:30:00+02:00", 1709209800) && is("", {}) && is("soon", {}));
@@ -431,6 +486,7 @@ int main(int count, char** arguments) {
     desk.app.replay()->frameIndex = 165 * 12.5;
     desk.run(3);
     save("app-rain");
+    checkMirrorAndShadow();
     check("no OpenGL errors", desk.state()["glError"] == 0);
     App again(arguments[1], {}, settings.string());
     check("volume is remembered", again.volume == desk.app.volume, std::to_string(again.volume));

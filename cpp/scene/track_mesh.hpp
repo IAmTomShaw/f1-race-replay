@@ -16,6 +16,7 @@ class TrackMesh {
   void setDrsVisible(bool isVisible) { drs_->isVisible = isVisible; }
   bool isDrsVisible() const { return drs_->isVisible; }
   const gfx::NodePtr& road() const { return road_; }
+  gfx::MirrorPlane roadPlane(Vec3 focus) const;
 
  private:
   void addStart(const std::vector<Vec3>& centre, double widthM);

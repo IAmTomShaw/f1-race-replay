@@ -36,15 +36,16 @@ class Cinematic {
   };
   void updateBoxes(const gfx::Camera& camera, double shutter);
   gfx::Uniforms frameUniforms(const gfx::Scene& scene, const gfx::Camera& camera, const Atmosphere& atmosphere, double shutter) const;
-  void drawEffects(const gfx::Camera& camera, const gfx::Uniforms& frame, const Atmosphere& atmosphere, double dt);
+  void drawEffects(gfx::Scene& scene, const gfx::Camera& camera, const gfx::Uniforms& frame, const Atmosphere& atmosphere, double dt);
 
   gfx::Renderer& renderer_;
   gfx::RenderTarget frame_, motion_;
+  gfx::RenderTarget graded_{{.format = gfx::PixelFormat::Bytes}};
   Bloom bloom_;
   GlobalIllumination illumination_;
   Reflections reflections_;
   VolumetricClouds clouds_;
-  gfx::ScreenPass composite_;
+  gfx::ScreenPass composite_, present_;
   gfx::Scene boxScene_;
   gfx::NodePtr boxes_;
   gfx::MaterialPtr boxMaterial_;

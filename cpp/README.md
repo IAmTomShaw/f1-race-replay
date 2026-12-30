@@ -28,6 +28,14 @@ The Python server still downloads and prepares the race data. Both the page and 
 | `/?renderer=three` | Three.js | JavaScript |
 | `/?renderer=three&maths=cpp` | Three.js | C++ |
 
+## Cinematic rendering
+
+Start the demo and choose **Chase** or **Onboard**. Leave **Weather**, **Cinematic**, **Reflections** and **Bloom** on and move the timeline to rain. Watch the road beneath the cars for reflected scenery, ripple distortion and tyre spray.
+
+- **HDRI Sky** lights metal and rough surfaces with a filtered environment map. Procedurally placed floodlights share instanced geometry. Their emissive lenses feed HDR bloom. Normal maps add surface detail, and the shadow pass uses the same alpha cutouts as the visible fence mesh.
+- **Reflections** renders one half-resolution mirrored view for the most reflective eligible surface. The road plane follows the local slope. Screen-space reflections cover other surfaces and sections that curve away from that plane.
+- **Cinematic** combines volumetric lighting, camera and car motion blur, and color grading. C++ emits spray, dust and sparks into fixed-size buffers. Vertex shaders calculate their trajectories and fading from replay time.
+
 ## Building the desktop app
 
 You need CMake 3.24, a C++20 compiler, SDL 3 and libcurl. CMake downloads the other libraries and checks them.
@@ -51,7 +59,7 @@ The compiled files are kept in git, so do this only after changing the C++. You 
 
     ctest --test-dir cpp/build --output-on-failure
 
-This compares the C++ calculations with the JavaScript ones and checks playback and sound. Node.js is needed. The JavaScript unit tests can run against the C++ too:
+This checks mirror geometry and particle buffers. With Node.js installed it also compares the C++ calculations with the JavaScript ones and checks playback and sound. The JavaScript unit tests can run against the C++ too:
 
     node --import ./tests/js/cpp-maths-hooks.mjs --test tests/js/*.test.mjs
 

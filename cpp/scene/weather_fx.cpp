@@ -63,7 +63,7 @@ varying float vEnd;
 varying float vFade;
 
 void main() {
-  gl_FragColor = vec4(uColor, uOpacity * vFade * mix(1.0, 0.15, vEnd));
+  gl_FragColor = vec4(forOutput(uColor), uOpacity * vFade * mix(1.0, 0.15, vEnd));
 }
 )";
 
@@ -181,7 +181,7 @@ void WeatherFx::moveRain(double dt, const gfx::Camera& camera, Vec3 focus) {
       {"uBox", float(box)},
       {"uOffset", rainOffset_},
       {"uStreak", velocity * (kStreakS * (0.6 + 0.4 * heaviness))},
-      {"uColor", gfx::hex(0xc4d4ea)},
+      {"uColor", gfx::hex(0xc4d4ea) * lerp(0.33, 1.0, current_.daylight)},
       {"uOpacity", float(0.22 + 0.33 * amount)},
   };
   rain_->mesh->drawCount = int(roundHalfUp(amount * kMaxDrops)) * 2;

@@ -88,7 +88,8 @@ void TrackMesh::addStart(const std::vector<Vec3>& centre, double widthM) {
   const auto gantry = group_->addGroup();
   gantry->position = start;
   gantry->rotation = gfx::axisAngle({0, 1, 0}, yaw);
-  const auto steel = gfx::share(Material{.color = hex(0x28303d), .roughness = 0.35, .metalness = 0.7});
+  auto steel = gfx::share(Material{.color = hex(0x48515c), .roughness = 0.48, .metalness = 0.78});
+  surfaces_.applyDetail(*steel, "metal", {2, 8});
   const auto post = gfx::share(gfx::cylinder(0.28, 0.34, kPostHeight, 10));
   for (const int side : {-1, 1}) gfx::shadowed(gantry->addMesh(post, steel))->position = {side * span / 2, kPostHeight / 2, 0};
   gfx::shadowed(gantry->addMesh(gfx::share(gfx::box(span + 0.8, 0.9, 0.9)), steel))->position = {0, kPostHeight, 0};
@@ -106,6 +107,31 @@ void TrackMesh::addDrsZones(const Session& session, const std::vector<Vec3>& lef
     for (int i = start; i <= end; i++) path.push_back(leftEdge[size_t(i)] + Vec3{0, 0.35, 0});
     drs_->addMesh(gfx::share(gfx::tube(path, std::max(12, end - start), 0.48, 8)), green);
   }
+}
+
+gfx::MirrorPlane TrackMesh::roadPlane(Vec3 focus) const {
+  // The two edges of each station define the road's cross slope. Interpolate
+  // the longitudinal normals along the nearest segment to avoid jumps at seams.
+  const auto& g = *road_->mesh->geometry;
+  const auto station = [](const std::vector<float>& data, size_t i) {
+    return Vec3{data[i] + data[i + 3], data[i + 1] + data[i + 4], data[i + 2] + data[i + 5]} * 0.5;
+  };
+  double nearest = 1e30;
+  gfx::MirrorPlane plane;
+  for (size_t i = 6; i < g.positions.size(); i += 6) {
+    const Vec3 a = station(g.positions, i - 6);
+    const Vec3 segment = station(g.positions, i) - a;
+    const double t = clamp01(dot(focus - a, segment) / std::max(1e-9, dot(segment, segment)));
+    const Vec3 point = a + segment * t;
+    const double d2 = dot(point - focus, point - focus);
+    if (d2 >= nearest) continue;
+    Vec3 n = normalize(station(g.normals, i - 6) * (1 - t) + station(g.normals, i) * t);
+    if (std::abs(n.y) < 0.1) continue;
+    if (n.y < 0) n = n * -1;
+    plane = {n, dot(n, point)};
+    nearest = d2;
+  }
+  return plane;
 }
 
 void TrackMesh::setWetness(double wetness) {

@@ -56,6 +56,15 @@ inline Vec3 transformVector(const Mat4& m, Vec3 v) {
 Mat4 inverse(const Mat4& m);
 Mat4 compose(Vec3 position, Quat rotation, Vec3 scale);
 Mat4 translation(Vec3 offset);
+
+/** A world-space mirror. The normal is unit length and faces the viewer. */
+struct MirrorPlane {
+  Vec3 normal{0, 1, 0};
+  double offset = 0;
+
+  double signedDistance(Vec3 point) const { return dot(normal, point) - offset; }
+  Mat4 reflection() const;
+};
 Mat4 fromBasis(Vec3 x, Vec3 y, Vec3 z);
 Mat4 perspective(double fovYDegrees, double aspect, double near, double far);
 Mat4 orthographic(double left, double right, double top, double bottom, double near, double far);

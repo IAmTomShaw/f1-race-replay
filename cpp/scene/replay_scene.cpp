@@ -78,8 +78,13 @@ void ReplayScene::load(const Session& session) {
 void ReplayScene::rebuildTrack() {
   if (!session_) return;
   track_.rebuild(*session_, elevationScale_, [this](double x, double z) { return scenery_.groundLevel(x, z); });
-  std::vector<effects::MirrorSurface> mirrors{{track_.road(), [this] { return lerp(kDryRoadShine, kWetRoadShine, atmosphere().wetness); }}};
-  if (scenery_.water()) mirrors.push_back({scenery_.water(), [] { return kWaterShine; }});
+  std::vector<effects::MirrorSurface> mirrors{{
+      track_.road(), [this] { return lerp(kDryRoadShine, kWetRoadShine, atmosphere().wetness); },
+      [this] { return track_.roadPlane(focus()); }}};
+  if (scenery_.water()) {
+    mirrors.push_back({scenery_.water(), [] { return kWaterShine; },
+                       [this] { return gfx::MirrorPlane{{0, 1, 0}, scenery_.water()->world[13]}; }});
+  }
   cinematic_.setMirrors(std::move(mirrors));
 }
 

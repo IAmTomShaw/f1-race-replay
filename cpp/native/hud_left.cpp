@@ -32,7 +32,7 @@ constexpr std::array<Switch, kFeatureCount> kSwitches{{
     {Feature::Weather, "Weather", "Rain, clouds and weather lighting in 3D"},
     {Feature::Cinematic, "Cinematic", "Tyre particles, volumetric lighting, motion blur and color grading"},
     {Feature::Bloom, "Bloom", "Glow around the sun, lamps and sparks (needs Cinematic)"},
-    {Feature::Reflections, "Reflections", "Screen-space reflections on the road and water, strongest when wet (needs Cinematic)"},
+    {Feature::Reflections, "Reflections", "Planar and screen-space reflections on the road and water (needs Cinematic)"},
     {Feature::GlobalIllumination, "Global Light", "Screen-space global illumination: bounced light and ambient occlusion (needs Cinematic)"},
     {Feature::Clouds, "3D Clouds", "Volumetric clouds that follow the weather (needs Cinematic)"},
     {Feature::HdriSky, "HDRI Sky", "Physically-based procedural HDRI sky & IBL reflections"},

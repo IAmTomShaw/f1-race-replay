@@ -142,7 +142,7 @@ void addMarina(gfx::Node& group, const Lot& lot) {
 
 void addFloodlights(gfx::Node& group, const Lot& lot) {
   constexpr double kOffset = 37, kHeight = 17;
-  std::vector<Placement> poles, lamps;
+  std::vector<Placement> poles, housings, lamps;
   const Track& track = lot.session.track;
   const size_t n = track.x.size();
   for (size_t i = 0; i < n; i += 38) {
@@ -155,11 +155,24 @@ void addFloodlights(gfx::Node& group, const Lot& lot) {
       const double y = lot.terrain.heightAt(x, z);
       if (lot.isUnderwater(y)) continue;
       poles.push_back({{x, y + kHeight / 2, z}, {0.8, kHeight, 0.8}, 0, std::nullopt});
-      lamps.push_back({{x, y + kHeight, z}, {8.5, 1.2, 1.6}, std::atan2(-dz, dx), std::nullopt});
+      const double yaw = std::atan2(-dz, dx);
+      const Vec3 centre{x, y + kHeight, z};
+      housings.push_back({centre, {8.5, 1.45, 0.6}, yaw});
+      const Vec3 tangent{dx / length, 0, dz / length};
+      const Vec3 inward{side * dz / length, 0, -side * dx / length};
+      for (int column = -4; column <= 4; column++) {
+        for (double row : {-0.31, 0.31}) {
+          const Vec3 lens = centre + tangent * (column * 0.92) + inward * 0.32 + Vec3{0, row, 0};
+          lamps.push_back({lens, {0.81, 0.5, 0.09}, yaw});
+        }
+      }
     }
   }
   addPlacements(group, gfx::cylinder(0.35, 0.65, 1, 6), {.color = hex(0x777c83)}, poles);
-  addPlacements(group, gfx::box(), {.shading = gfx::Shading::Unlit, .color = hex(0xffefd4), .isToneMapped = false}, lamps);
+  addPlacements(group, gfx::box(), {.color = hex(0x353e48), .roughness = 0.36, .metalness = 0.78}, housings);
+  const auto lenses = addPlacements(group, gfx::box(),
+      {.color = hex(0xd5e0ea), .emissive = hex(0xffefd4) * (lot.venue.isNight ? 7.5 : 0.25), .roughness = 0.17}, lamps);
+  if (lenses) lenses->mesh->castsShadow = false;
 }
 
 }  // namespace f1

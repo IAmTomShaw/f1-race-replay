@@ -2,6 +2,12 @@
 
 namespace f1::gfx {
 
+Mat4 MirrorPlane::reflection() const {
+  const auto flip = [this](Vec3 v) { return v - normal * (2 * dot(normal, v)); };
+  return translation(normal * (2 * offset)) *
+         fromBasis(flip({1, 0, 0}), flip({0, 1, 0}), flip({0, 0, 1}));
+}
+
 Mat4 inverse(const Mat4& a) {
   // Cofactors from 2x2 determinants of the upper and lower halves
   const auto& m = a.m;

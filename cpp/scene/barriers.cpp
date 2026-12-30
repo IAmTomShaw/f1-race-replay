@@ -88,7 +88,7 @@ void addBarriers(gfx::Node& group, SurfaceLibrary& surfaces, const Track& track,
   Material solidMaterial{.color = gfx::hex(barrier.hasWall ? 0xb9b8b1 : 0xadb9bd), .roughness = barrier.hasWall ? 1 : 0.6, .metalness = barrier.hasWall ? 0 : 0.44, .side = Side::Double};
   surfaces.applyAll(solidMaterial, surface);
   addMesh(group, std::move(solid), std::move(solidMaterial), true);
-  if (barrier.hasFence) addMesh(group, std::move(wire), {.roughness = 0.9, .map = paintFence(), .alphaTest = 0.4, .side = Side::Double}, false);
+  if (barrier.hasFence) addMesh(group, std::move(wire), {.roughness = 0.65, .metalness = 0.65, .map = paintFence(), .alphaTest = 0.4, .side = Side::Double}, true);
   if (const auto node = addPlacements(group, gfx::box(), {.color = gfx::hex(0x667076)}, posts)) gfx::shadowed(node, false, false);
 }
 

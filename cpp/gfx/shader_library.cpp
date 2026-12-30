@@ -12,6 +12,11 @@ layout(location = 4) in mat4 instanceMatrix;
 layout(location = 8) in vec3 instanceColor;
 uniform mat4 shadowMatrix;
 uniform float shadowNormalBias;
+#ifdef MIRROR_PASS
+uniform vec3 clipNormal;
+uniform float clipOffset;
+out float vClipDistance;
+#endif
 uniform vec2 mapRepeat, normalRepeat, ormRepeat;
 out vec3 vViewPosition;
 out vec3 vNormal;
@@ -55,6 +60,9 @@ void main() {
   vec4 seen = modelViewMatrix * placed;
 #endif
   vViewPosition = -seen.xyz;
+#ifdef MIRROR_PASS
+  vClipDistance = dot(clipNormal, (modelMatrix * placed).xyz) - clipOffset;
+#endif
   gl_Position = projectionMatrix * seen;
 
   vec3 worldNormal = normalize((vec4(turned, 0.0) * viewMatrix).xyz);
@@ -67,6 +75,9 @@ const std::string kLitFragment = std::string(kColorFunctions) + R"(
 #define RECIPROCAL_PI 0.3183098861837907
 
 in vec3 vViewPosition;
+#ifdef MIRROR_PASS
+in float vClipDistance;
+#endif
 in vec3 vNormal;
 in vec3 vColor;
 in vec4 vShadowCoord;
@@ -188,6 +199,9 @@ vec3 finish(vec3 color) {
 
 void main() {
   vec4 base = vec4(diffuse * vColor, opacity);
+#ifdef MIRROR_PASS
+  if (vClipDistance < 0.0) discard;
+#endif
 #ifdef HAS_MAP
   base *= texture(map, vMapUv);
 #endif
@@ -282,7 +296,14 @@ void main() {
 
 const std::string kDepthVertex = R"(
 layout(location = 4) in mat4 instanceMatrix;
+#ifdef ALPHA_TEST
+uniform vec2 mapRepeat;
+out vec2 vMapUv;
+#endif
 void main() {
+#ifdef ALPHA_TEST
+  vMapUv = uv * mapRepeat;
+#endif
   vec4 placed = vec4(position, 1.0);
 #ifdef INSTANCED
   placed = instanceMatrix * placed;
@@ -291,6 +312,17 @@ void main() {
 }
 )";
 
-const std::string kDepthFragment = "void main() {}\n";
+const std::string kDepthFragment = R"(
+#ifdef ALPHA_TEST
+uniform sampler2D map;
+uniform float alphaTest, opacity;
+in vec2 vMapUv;
+#endif
+void main() {
+#ifdef ALPHA_TEST
+  if (texture(map, vMapUv).a * opacity < alphaTest) discard;
+#endif
+}
+)";
 
 }  // namespace f1::gfx
