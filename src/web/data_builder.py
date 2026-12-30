@@ -23,7 +23,6 @@ from scipy.spatial import cKDTree
 from src.f1_data import (
     FPS,
     enable_cache,
-    get_circuit_rotation,
     get_driver_colors,
     load_session,
 )
@@ -721,17 +720,16 @@ def build_web_session_payload(
         raise RuntimeError("No valid reference lap found in session.")
     example_lap = fastest_lap.get_telemetry()
 
-    corners_df = None
-    rotation_deg = 0.0
     try:
-        ci = session.get_circuit_info()
-        rotation_deg = float(ci.rotation or 0.0)
-        corners_df = getattr(ci, "corners", None)
-    except Exception:
-        rotation_deg = float(get_circuit_rotation(session) or 0.0)
+        circuit_info = session.get_circuit_info()
+    except Exception as exc:
+        logger.info("Circuit annotations unavailable for %s: %s", session, exc)
+        circuit_info = None
 
     track_dict, project_xy = build_3d_track_geometry(
-        example_lap, rotation_deg=rotation_deg, corners_df=corners_df
+        example_lap,
+        rotation_deg=float(getattr(circuit_info, "rotation", 0.0) or 0.0),
+        corners_df=getattr(circuit_info, "corners", None),
     )
 
     raw_colors = get_driver_colors(session)
@@ -771,6 +769,7 @@ def build_web_session_payload(
     )
 
     event_name = str(session.event.get("EventName", f"Round {round_number}"))
+    location = session.event.get("Location")
     event_date = session.event.get("EventDate")
     date_str = event_date.strftime("%B %d, %Y") if hasattr(event_date, "strftime") else str(event_date or "")
 
@@ -780,6 +779,7 @@ def build_web_session_payload(
         "session_info": {
             "event_name": event_name,
             "circuit_name": _extract_circuit_name(event_name),
+            "location": str(location) if pd.notna(location) else "",
             "country": str(session.event.get("Country", "")),
             "year": int(year),
             "round": int(round_number),

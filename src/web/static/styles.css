@@ -62,7 +62,12 @@ html, body {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-width: 210px;
+  width: 210px;
+  flex-shrink: 0;
+}
+
+.brand-group > div {
+  min-width: 0;
 }
 
 .f1-accent-bar {
@@ -120,7 +125,7 @@ html, body {
 }
 
 .field-wide select {
-  min-width: 210px;
+  width: 210px;
 }
 
 .btn {

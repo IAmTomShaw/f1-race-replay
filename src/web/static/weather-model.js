@@ -20,12 +20,12 @@ const SKY_TITLES = {
 const RAIN_TITLES = { drizzle: "Drizzle", rain: "Rain" };
 const WIND_TAGS = { breezy: "Breezy", windy: "Windy" };
 
-// Sky colours are sRGB; clear matches the scene's original night-blue backdrop
+// Sky colours are sRGB.
 const SKY_LOOKS = {
-  clear: { cloudCover: 0, cloudShade: 1.0, sunIntensity: 2.2, hemiIntensity: 0.95, fogDensity: 0.00028, skyColor: [0.035, 0.051, 0.086] },
-  partly_cloudy: { cloudCover: 0.4, cloudShade: 0.92, sunIntensity: 1.75, hemiIntensity: 0.9, fogDensity: 0.0003, skyColor: [0.047, 0.067, 0.098] },
-  cloudy: { cloudCover: 0.75, cloudShade: 0.78, sunIntensity: 1.15, hemiIntensity: 0.82, fogDensity: 0.00034, skyColor: [0.063, 0.082, 0.114] },
-  overcast: { cloudCover: 1.0, cloudShade: 0.6, sunIntensity: 0.8, hemiIntensity: 0.75, fogDensity: 0.0004, skyColor: [0.086, 0.106, 0.137] },
+  clear: { cloudCover: 0, cloudShade: 1.0, sunIntensity: 2.2, hemiIntensity: 0.95, fogDensity: 0.00028, skyColor: [0.33, 0.62, 0.86] },
+  partly_cloudy: { cloudCover: 0.4, cloudShade: 0.92, sunIntensity: 1.75, hemiIntensity: 0.9, fogDensity: 0.0003, skyColor: [0.42, 0.63, 0.8] },
+  cloudy: { cloudCover: 0.75, cloudShade: 0.78, sunIntensity: 1.15, hemiIntensity: 0.82, fogDensity: 0.00034, skyColor: [0.45, 0.53, 0.63] },
+  overcast: { cloudCover: 1.0, cloudShade: 0.6, sunIntensity: 0.8, hemiIntensity: 0.75, fogDensity: 0.0004, skyColor: [0.34, 0.4, 0.49] },
 };
 const RAIN_LOOKS = {
   none: { rainAmount: 0, extraFog: 0, sunScale: 1 },
@@ -99,10 +99,11 @@ export function atmosphereFor(condition, windDirectionDeg, windSpeedMs) {
     rainAmount: rain.rainAmount,
     cloudCover: sky.cloudCover,
     cloudShade: sky.cloudShade,
-    sunIntensity: sky.sunIntensity * rain.sunScale,
-    hemiIntensity: sky.hemiIntensity,
+    sunIntensity: sky.sunIntensity * rain.sunScale * (c.is_night ? 0.67 : 1),
+    hemiIntensity: sky.hemiIntensity * (c.is_night ? 0.68 : 1),
     fogDensity: sky.fogDensity + rain.extraFog,
-    skyColor: [...sky.skyColor],
+    skyColor: c.is_night ? [0.035, 0.058, 0.12] : [...sky.skyColor],
+    daylight: c.is_night ? 0 : 1,
     wetness: c.track === "wet" ? 1 : 0,
     windX: wind.x,
     windZ: wind.z,

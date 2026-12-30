@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { carTelemetryAt } from "../../src/web/static/frame-telemetry.js";
+import { carTelemetryAt, firstFrameAtLap } from "../../src/web/static/frame-telemetry.js";
 
 const FLOATS_PER_SLOT = 8;
 
@@ -29,4 +29,16 @@ test("clamps the frame index into the buffer", () => {
 
   assert.equal(carTelemetryAt(floats, 99, slots, FLOATS_PER_SLOT)[0].speedKph, 287.5);
   assert.equal(carTelemetryAt(floats, -3, slots, FLOATS_PER_SLOT)[0].present, false);
+});
+
+test("starts a track scenario at the first frame of the requested leader lap", () => {
+  const format = { slots_per_frame: 3, floats_per_slot: FLOATS_PER_SLOT, num_frames: 5 };
+  const stride = format.slots_per_frame * format.floats_per_slot;
+  const floats = new Float32Array(format.num_frames * stride);
+  [1, 28, 29, 29, 30].forEach((lap, frame) => { floats[frame * stride + 1] = lap; });
+  floats[FLOATS_PER_SLOT + 6] = 290107;
+
+  assert.equal(firstFrameAtLap(floats, format, 29), 2);
+  assert.equal(firstFrameAtLap(floats, format, 1), 0);
+  assert.equal(firstFrameAtLap(floats, format, 31), 0);
 });

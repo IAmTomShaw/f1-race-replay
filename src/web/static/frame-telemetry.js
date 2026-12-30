@@ -6,6 +6,16 @@ const SPEED = 3;
 const THROTTLE = 4;
 const PACKED_LAP_POS_GEAR = 6;
 
+// The second value in each frame's header slot is the leader's lap number.
+export function firstFrameAtLap(floats, format, lap) {
+  if (lap <= 1) return 0;
+  const stride = format.slots_per_frame * format.floats_per_slot;
+  for (let frame = 0; frame < format.num_frames; frame++) {
+    if (floats[frame * stride + 1] >= lap) return frame;
+  }
+  return 0;
+}
+
 /**
  * @param {Float32Array} floats the whole replay buffer
  * @param {number} frameIndex frame to read; clamped into the buffer

@@ -2,7 +2,13 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 import { Trackside } from "./trackside3d.js";
-import { WeatherFX } from "./weather3d.js";
+import { WeatherFX } from "./weather3d.js?v=2";
+import { VenueScenery } from "./venue-scenery.js?v=4";
+import { fitDetailToStrip, repeatingDetailMaps } from "./surface-materials.js";
+import { KERB_WIDTH_M } from "./circuit-edge-layout.js";
+
+const DRY_ROAD_ROUGHNESS = 0.96; // scales the roughness map, which averages about 0.8
+const ROAD_NORMAL_SCALE = 0.8;
 
 const TYRE_RING_COLORS = {
   0: 0xff2d20, // SOFT (Red)
@@ -336,7 +342,7 @@ export class F1Scene3D {
     this.controls.minDistance = 8;
     this.controls.maxDistance = 4200;
 
-    this._setupLightingAndEnvironment();
+    this._setupLighting();
 
     this.trackGroup = new THREE.Group();
     this.drsGroup = new THREE.Group();
@@ -346,6 +352,7 @@ export class F1Scene3D {
 
     this.weatherFx = new WeatherFX(this.scene, { sunLight: this.sunLight, hemiLight: this.hemiLight });
     this.trackside = new Trackside(this.scene);
+    this.scenery = new VenueScenery(this.scene);
     this.roadMat = null;
     this._scForward = new THREE.Vector3(0, 0, 1);
     this._scSpeedKph = 0;
@@ -365,6 +372,8 @@ export class F1Scene3D {
 
     this.asphaltTex = makeAsphaltTexture();
     this.kerbTex = makeKerbTexture();
+    this.asphaltDetail = repeatingDetailMaps("asphalt");
+    this.kerbDetail = repeatingDetailMaps("kerb");
     this.checkerTex = makeCheckeredTexture();
 
     this.carEntries = []; // { code, group, labelEl, labelObj, lastPos, forward }
@@ -419,7 +428,7 @@ export class F1Scene3D {
     window.addEventListener("resize", () => this.onResize());
   }
 
-  _setupLightingAndEnvironment() {
+  _setupLighting() {
     this.hemiLight = new THREE.HemisphereLight(0x9ec5ff, 0x18221c, 0.95);
     this.scene.add(this.hemiLight);
 
@@ -439,22 +448,6 @@ export class F1Scene3D {
     const fillLight = new THREE.DirectionalLight(0x5588ff, 0.55);
     fillLight.position.set(-500, 320, -450);
     this.scene.add(fillLight);
-
-    // Subtle dark architectural ground plane + reference grid
-    const groundMat = new THREE.MeshStandardMaterial({
-      color: 0x0c1318,
-      roughness: 0.96,
-      metalness: 0.05,
-    });
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(16000, 16000), groundMat);
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -2.2;
-    ground.receiveShadow = true;
-    this.scene.add(ground);
-
-    const grid = new THREE.GridHelper(6000, 120, 0x1f2b3d, 0x131b28);
-    grid.position.y = -2.0;
-    this.scene.add(grid);
   }
 
   _clearGroup(group) {
@@ -467,7 +460,6 @@ export class F1Scene3D {
 
   loadSessionScene(meta) {
     this.rawTrack = meta.track;
-    this._rebuildTrackGeometry();
     this._rebuildCars(meta.drivers);
     this.trackside.rebuild(this.rawTrack, this.elevScale);
     this.trailHistory = [];
@@ -477,11 +469,16 @@ export class F1Scene3D {
     const spanX = Math.max(200, b.max_x - b.min_x);
     const spanZ = Math.max(200, b.max_z - b.min_z);
     const maxSpan = Math.max(spanX, spanZ);
+    const cx = (b.min_x + b.max_x) / 2;
+    const cz = (b.min_z + b.max_z) / 2;
     this._circuitSpan = maxSpan;
-    this.weatherFx.layoutForCircuit((b.min_x + b.max_x) / 2, (b.min_z + b.max_z) / 2, maxSpan);
+    this.scenery.rebuild(meta, this.trackside.plan, maxSpan, this.elevScale);
+    this._rebuildTrackGeometry();
+    this.weatherFx.layoutForCircuit(cx, cz, maxSpan);
 
-    this.controls.target.set(0, (b.max_y * this.elevScale) * 0.3, 0);
-    this.camera.position.set(0, maxSpan * 0.62, maxSpan * 0.72);
+    const distance = maxSpan * Math.max(1, 1.85 / this.camera.aspect);
+    this.controls.target.set(cx, (b.max_y * this.elevScale) * 0.3, cz);
+    this.camera.position.set(cx, distance * 0.62, cz + distance * 0.72);
     this.controls.update();
   }
 
@@ -501,7 +498,7 @@ export class F1Scene3D {
     const { x, y, z, width_m, drs_zones, corners } = this.rawTrack;
     const n = x.length;
     const halfW = (width_m || 14.0) * 0.5;
-    const kerbW = 1.45;
+    const kerbW = KERB_WIDTH_M;
 
     const pts = [];
     for (let i = 0; i < n; i++) {
@@ -587,8 +584,8 @@ export class F1Scene3D {
       skirtPos[vBase + 1] = ry - 0.08;
       skirtPos[vBase + 2] = curr.z + normalZ * (halfW + kerbW);
       skirtPos[vBase + 3] = curr.x + normalX * (halfW + kerbW + 2.5);
-      skirtPos[vBase + 4] = -2.15;
       skirtPos[vBase + 5] = curr.z + normalZ * (halfW + kerbW + 2.5);
+      skirtPos[vBase + 4] = Math.min(ry - 0.15, this.scenery.groundLevel(skirtPos[vBase + 3], skirtPos[vBase + 5]));
 
       if (i < n) {
         const a = i * 2;
@@ -605,9 +602,15 @@ export class F1Scene3D {
     roadGeo.setIndex(roadIndices);
     roadGeo.computeVertexNormals();
 
+    const lapLengthM = this.rawTrack.length_m || n * 4;
+    fitDetailToStrip("asphalt", this.asphaltDetail, halfW * 2, lapLengthM);
+    fitDetailToStrip("kerb", this.kerbDetail, kerbW, lapLengthM);
+
     const roadMat = new THREE.MeshStandardMaterial({
       map: this.asphaltTex,
-      roughness: 0.78,
+      ...this.asphaltDetail,
+      normalScale: new THREE.Vector2(ROAD_NORMAL_SCALE, ROAD_NORMAL_SCALE),
+      roughness: DRY_ROAD_ROUGHNESS,
       metalness: 0.12,
       side: THREE.DoubleSide,
     });
@@ -619,7 +622,8 @@ export class F1Scene3D {
     // Kerbs
     const kerbMat = new THREE.MeshStandardMaterial({
       map: this.kerbTex,
-      roughness: 0.65,
+      ...this.kerbDetail,
+      roughness: 0.8,
       side: THREE.DoubleSide,
     });
     for (const kPos of [kerbLPos, kerbRPos]) {
@@ -805,6 +809,7 @@ export class F1Scene3D {
 
   setElevationScale(val) {
     this.elevScale = val;
+    this.scenery.setElevationScale(val);
     this._rebuildTrackGeometry();
     this.trackside.rebuild(this.rawTrack, val);
   }
@@ -1060,10 +1065,12 @@ export class F1Scene3D {
     };
   }
 
-  // Wet asphalt is darker and shinier: lower roughness picks up the sun's highlight
+  // Wet asphalt is darker and shinier: lower roughness picks up the sun's highlight,
+  // and standing water fills the gaps between stones so the surface looks flatter.
   _applyTrackWetness(wetness) {
     if (!this.roadMat) return;
-    this.roadMat.roughness = 0.78 - 0.5 * wetness;
+    this.roadMat.roughness = DRY_ROAD_ROUGHNESS - 0.62 * wetness;
+    this.roadMat.normalScale.setScalar(ROAD_NORMAL_SCALE * (1 - 0.7 * wetness));
     this.roadMat.metalness = 0.12 + 0.18 * wetness;
     this.roadMat.color.setScalar(1 - 0.3 * wetness);
   }
