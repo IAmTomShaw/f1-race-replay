@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { addCircuitBarriers } from "./circuit-barriers3d.js";
+import { groundUv, surfaceMaps } from "./surface-materials.js";
+import { addCircuitBarriers } from "./circuit-barriers3d.js?v=2";
 import { circuitDetails } from "./circuit-details.js";
 import { KERB_WIDTH_M } from "./circuit-edge-layout.js";
 import { addTrackObjects } from "./track-objects.js";
@@ -135,9 +136,12 @@ function buildTerrain(track, venue, water, span) {
     color.multiplyScalar(shade * floodlightFalloff).toArray(colors, i * 3);
   }
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  geometry.setAttribute("uv", new THREE.BufferAttribute(groundUv("ground", positions.array), 2));
   geometry.computeVertexNormals();
 
-  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+    ...surfaceMaps("ground"), vertexColors: true, roughness: 1,
+  }));
   mesh.receiveShadow = true;
   // Sample the same triangles used by PlaneGeometry so props can sit on the mesh.
   function heightAt(x, z) {

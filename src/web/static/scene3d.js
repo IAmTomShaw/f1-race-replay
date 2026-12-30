@@ -3,8 +3,12 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 import { Trackside } from "./trackside3d.js";
 import { WeatherFX } from "./weather3d.js?v=2";
-import { VenueScenery } from "./venue-scenery.js?v=3";
+import { VenueScenery } from "./venue-scenery.js?v=4";
+import { fitDetailToStrip, repeatingDetailMaps } from "./surface-materials.js";
 import { KERB_WIDTH_M } from "./circuit-edge-layout.js";
+
+const DRY_ROAD_ROUGHNESS = 0.96; // scales the roughness map, which averages about 0.8
+const ROAD_NORMAL_SCALE = 0.8;
 
 const TYRE_RING_COLORS = {
   0: 0xff2d20, // SOFT (Red)
@@ -368,6 +372,8 @@ export class F1Scene3D {
 
     this.asphaltTex = makeAsphaltTexture();
     this.kerbTex = makeKerbTexture();
+    this.asphaltDetail = repeatingDetailMaps("asphalt");
+    this.kerbDetail = repeatingDetailMaps("kerb");
     this.checkerTex = makeCheckeredTexture();
 
     this.carEntries = []; // { code, group, labelEl, labelObj, lastPos, forward }
@@ -596,9 +602,15 @@ export class F1Scene3D {
     roadGeo.setIndex(roadIndices);
     roadGeo.computeVertexNormals();
 
+    const lapLengthM = this.rawTrack.length_m || n * 4;
+    fitDetailToStrip("asphalt", this.asphaltDetail, halfW * 2, lapLengthM);
+    fitDetailToStrip("kerb", this.kerbDetail, kerbW, lapLengthM);
+
     const roadMat = new THREE.MeshStandardMaterial({
       map: this.asphaltTex,
-      roughness: 0.78,
+      ...this.asphaltDetail,
+      normalScale: new THREE.Vector2(ROAD_NORMAL_SCALE, ROAD_NORMAL_SCALE),
+      roughness: DRY_ROAD_ROUGHNESS,
       metalness: 0.12,
       side: THREE.DoubleSide,
     });
@@ -610,7 +622,8 @@ export class F1Scene3D {
     // Kerbs
     const kerbMat = new THREE.MeshStandardMaterial({
       map: this.kerbTex,
-      roughness: 0.65,
+      ...this.kerbDetail,
+      roughness: 0.8,
       side: THREE.DoubleSide,
     });
     for (const kPos of [kerbLPos, kerbRPos]) {
@@ -1052,10 +1065,12 @@ export class F1Scene3D {
     };
   }
 
-  // Wet asphalt is darker and shinier: lower roughness picks up the sun's highlight
+  // Wet asphalt is darker and shinier: lower roughness picks up the sun's highlight,
+  // and standing water fills the gaps between stones so the surface looks flatter.
   _applyTrackWetness(wetness) {
     if (!this.roadMat) return;
-    this.roadMat.roughness = 0.78 - 0.5 * wetness;
+    this.roadMat.roughness = DRY_ROAD_ROUGHNESS - 0.62 * wetness;
+    this.roadMat.normalScale.setScalar(ROAD_NORMAL_SCALE * (1 - 0.7 * wetness));
     this.roadMat.metalness = 0.12 + 0.18 * wetness;
     this.roadMat.color.setScalar(1 - 0.3 * wetness);
   }

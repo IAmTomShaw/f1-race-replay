@@ -1,11 +1,18 @@
 import * as THREE from "three";
 import { clearOfRoad, KERB_WIDTH_M, planCircuitEdges, roadFrame } from "./circuit-edge-layout.js";
+import { groundUv, surfaceMaps } from "./surface-materials.js";
+import { SURFACES } from "./surface-recipes.js";
 
 const WALL_TOP = 0.66;
 const FENCE_TOP = 1.86;
 
 function face(buffer, a, b, c, d) {
   buffer.push(...a, ...b, ...c, ...a, ...c, ...d);
+}
+
+// UVs for the two triangles that face() writes, with u along the track and v across the face.
+function faceUv(buffer, u0, u1, v0, v1) {
+  buffer.push(u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1);
 }
 
 function meshFromFaces(group, name, faces, material, uv) {
@@ -50,12 +57,17 @@ function fenceMap() {
 
 function addBarriers(group, track, segments, barrier, heightAt) {
   const solid = [];
+  const solidUv = [];
   const wire = [];
   const uv = [];
   const posts = [];
   const n = track.x.length;
+  const metresPerPoint = (track.length_m || n * 4) / n;
+  const { tileM } = SURFACES.concrete;
   const postSpacing = Math.max(1, Math.round(n * 11 / (track.length_m || n * 4)));
   for (const { a, b } of segments) {
+    const startM = a.index * metresPerPoint;
+    const endM = (b.index || n) * metresPerPoint;
     const groundA = Math.min(a.y - 0.05, heightAt(a.x, a.z) - 0.08);
     const groundB = Math.min(b.y - 0.05, heightAt(b.x, b.z) - 0.08);
     if (barrier.wall) {
@@ -68,6 +80,11 @@ function addBarriers(group, track, segments, barrier, heightAt) {
       face(solid, footA, footB, nearB, nearA);
       face(solid, nearA, nearB, farB, farA);
       face(solid, farA, farB, at(b, groundB - b.y, 0.32), at(a, groundA - a.y, 0.32));
+      const wallHeight = WALL_TOP + a.y - groundA;
+      const wallTopWidth = 0.48;
+      for (const [v0, v1] of [[0, wallHeight], [wallHeight, wallHeight + wallTopWidth], [wallHeight, 0]]) {
+        faceUv(solidUv, startM / tileM, endM / tileM, v0 / tileM, v1 / tileM);
+      }
     } else {
       for (const rail of [0.23, 0.48]) {
         face(solid, at(a, rail, -0.11), at(b, rail, -0.11), at(b, rail + 0.14, -0.11), at(a, rail + 0.14, -0.11));
@@ -76,9 +93,7 @@ function addBarriers(group, track, segments, barrier, heightAt) {
     }
     if (barrier.fence) {
       face(wire, at(a, WALL_TOP, 0.15), at(b, WALL_TOP, 0.15), at(b, FENCE_TOP, 0.31), at(a, FENCE_TOP, 0.31));
-      const u0 = a.index / n * (track.length_m || n * 4) / 3.2;
-      const u1 = (b.index || n) / n * (track.length_m || n * 4) / 3.2;
-      uv.push(u0, 0, u1, 0, u1, 1, u0, 0, u1, 1, u0, 1);
+      faceUv(uv, startM / 3.2, endM / 3.2, 0, 1);
     }
     if (Math.floor(a.index / postSpacing) !== Math.floor((b.index || n) / postSpacing)) {
       posts.push({ point: a, ground: groundA, top: a.y + (barrier.fence ? FENCE_TOP + 0.04 : WALL_TOP) });
@@ -86,11 +101,12 @@ function addBarriers(group, track, segments, barrier, heightAt) {
   }
 
   meshFromFaces(group, barrier.wall ? "Concrete walls" : "Steel guardrails", solid, new THREE.MeshStandardMaterial({
+    ...(barrier.wall ? surfaceMaps("concrete") : {}),
     color: barrier.wall ? 0xb9b8b1 : 0xadb9bd,
     metalness: barrier.wall ? 0 : 0.44,
-    roughness: barrier.wall ? 0.88 : 0.45,
+    roughness: barrier.wall ? 1 : 0.45,
     side: THREE.DoubleSide,
-  }));
+  }), barrier.wall ? solidUv : undefined);
   if (barrier.fence) {
     meshFromFaces(group, "Catch fencing", wire, new THREE.MeshStandardMaterial({
       map: fenceMap(), alphaTest: 0.4, roughness: 0.9, side: THREE.DoubleSide,
@@ -135,9 +151,11 @@ function addRunoff(group, track, segments, style) {
       face(positions, stripPoint(a, lo), stripPoint(b, lo), stripPoint(b, hi), stripPoint(a, hi));
     });
   }
+  const surface = style === "red-blue" ? "asphalt" : "gravel";
   strips.forEach((positions, i) => {
     meshFromFaces(group, style === "red-blue" ? "Painted runoff" : "Gravel traps", positions,
-      new THREE.MeshStandardMaterial({ color: colors[i], roughness: 1, side: THREE.DoubleSide }));
+      new THREE.MeshStandardMaterial({ ...surfaceMaps(surface), color: colors[i], roughness: 1, side: THREE.DoubleSide }),
+      groundUv(surface, positions));
   });
 }
 

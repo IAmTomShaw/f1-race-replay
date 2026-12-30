@@ -1,4 +1,4 @@
-import { F1Scene3D } from "/static/scene3d.js?v=7";
+import { F1Scene3D } from "/static/scene3d.js?v=8";
 import {
   NullScene3D,
   WEBGL_UNAVAILABLE_MESSAGE,
