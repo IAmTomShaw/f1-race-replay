@@ -29,6 +29,8 @@ MODULES = [
     "src.services.stream",
     "src.tyre_degradation_integration",
     "src.ui_components",
+    "src.web.data_builder",
+    "src.web.server",
 ]
 
 OPTIONAL_DEPENDENCIES = {
