@@ -4,6 +4,7 @@ namespace f1 {
 
 std::string cameraName(CameraMode mode) {
   switch (mode) {
+    case CameraMode::Detail:
     case CameraMode::Chase: return "chase";
     case CameraMode::Onboard: return "onboard";
     case CameraMode::Heli: return "heli";

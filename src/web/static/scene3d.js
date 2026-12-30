@@ -257,7 +257,7 @@ export class F1Scene3D {
 
     this.elevScale = 2.0;
     this.carScale = 2.2;
-    this.cameraMode = "orbit"; // orbit | chase | onboard | heli | top
+    this.cameraMode = "orbit"; // orbit | chase | onboard | heli | top | detail
     this.showTags = true;
     this.showDrsZones = true;
     this.showCorners = true;
@@ -697,7 +697,7 @@ export class F1Scene3D {
     this.trailHistory = [];
     this.carEntries.forEach((entry, i) => {
       const sel = i === idx;
-      entry.group.userData.selRing.visible = sel;
+      entry.group.userData.selRing.visible = sel && this.cameraMode !== "detail";
       entry.labelEl.classList.toggle("selected", sel);
       if (sel) {
         this.trailLine.material.color.set(entry.color || "#00e5ff");
@@ -913,6 +913,10 @@ export class F1Scene3D {
   setCameraMode(mode) {
     if (mode !== this.cameraMode) this.cinematic.resetMotion();
     this.cameraMode = mode;
+    this.camera.fov = mode === "detail" ? 42 : 52;
+    this.camera.updateProjectionMatrix();
+    const selected = this.carEntries[this.selectedDriverIdx];
+    if (selected) selected.group.userData.selRing.visible = mode !== "detail";
     this.controls.enabled = mode === "orbit" || mode === "top";
     if (mode === "top") {
       const span = this._circuitSpan || 1200;
@@ -966,7 +970,7 @@ export class F1Scene3D {
       const scZ = floats[h0 + 4] + (Number.isFinite(floats[h1 + 4]) ? (floats[h1 + 4] - floats[h0 + 4]) * alpha : 0);
       const scX = scX0 + (scX1 - scX0) * alpha;
 
-      this.scMesh.visible = true;
+      this.scMesh.visible = this.cameraMode !== "detail";
       this.scMesh.scale.setScalar(this.carScale);
       this.scMesh.position.set(scX, scY + 0.08, scZ);
       const scFrameDt = floats[h1] - floats[h0];
@@ -1031,9 +1035,9 @@ export class F1Scene3D {
       const wz = z0 + (z1 - z0) * alpha;
 
       entry.visible = true;
-      entry.group.visible = true;
+      entry.group.visible = this.cameraMode !== "detail" || d === this.selectedDriverIdx;
       // Hide selected car's floating 2D tag in Onboard view so it doesn't block POV
-      entry.labelObj.visible = this.showTags && !(this.cameraMode === "onboard" && d === this.selectedDriverIdx);
+      entry.labelObj.visible = this.showTags && this.cameraMode !== "detail" && !(this.cameraMode === "onboard" && d === this.selectedDriverIdx);
       entry.pos.set(wx, wy + 0.08, wz);
       entry.group.position.copy(entry.pos);
 
@@ -1303,6 +1307,13 @@ export class F1Scene3D {
       this._smoothCamLook.lerp(desiredLook, damp);
       this.camera.position.copy(this._smoothCamPos);
       this.camera.lookAt(this._smoothCamLook);
+    } else if (this.cameraMode === "detail") {
+      const side = this._vA.set(0, 1, 0).cross(sel.forward).normalize();
+      const up = this._vB.crossVectors(sel.forward, side);
+      const scale = this.carScale * Math.max(1, 1.48 / this.camera.aspect);
+      const at = sel.pos.clone().addScaledVector(up, 0.44 * this.carScale).addScaledVector(sel.forward, 0.52 * this.carScale);
+      this.camera.position.copy(at).addScaledVector(side, 6.3 * scale).addScaledVector(sel.forward, 4.5 * scale).addScaledVector(up, 2.34 * scale);
+      this.camera.lookAt(at);
     } else if (this.cameraMode === "onboard") {
       // Halo / T-Cam POV mounted right above cockpit, subtly coupled to live suspension heave/pitch
       const heaveLift = (sel.lastPose?.chassisHeave ?? 0) * this.carScale * 0.65;

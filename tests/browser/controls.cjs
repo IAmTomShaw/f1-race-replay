@@ -3,16 +3,16 @@ const { open, check, state, run } = require("./harness.cjs");
 
 async function checkCameras(page) {
   const places = new Set();
-  for (const camera of ["orbit", "chase", "onboard", "heli", "top"]) {
+  for (const camera of ["orbit", "chase", "onboard", "heli", "top", "detail"]) {
     await page.click(`[data-cam=${camera}]`);
     await page.waitForTimeout(700);
     const { camera: view, focus, selected, cars } = await state(page);
     const away = Math.hypot(...view.position.map((v, i) => v - cars[selected].pos[i]));
-    const isRight = { orbit: away > 40, top: view.forward[1] < -0.99, chase: away > 5 && away < 60, onboard: away < 8, heli: away > 60 && away < 260 }[camera];
+    const isRight = { orbit: away > 40, top: view.forward[1] < -0.99, chase: away > 5 && away < 60, onboard: away < 8, heli: away > 60 && away < 260, detail: away > 15 && away < 23 }[camera];
     places.add(view.position.map(Math.round).join());
     check(`camera ${camera}`, isRight, { metresFromCar: +away.toFixed(1), focus: focus.map(Math.round) });
   }
-  check("five different views", places.size === 5);
+  check("six different views", places.size === 6);
   await page.keyboard.press("c");
   check("key C", await page.evaluate(() => f1App.scene3d.cameraMode === "orbit"));
 }

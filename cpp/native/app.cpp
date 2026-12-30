@@ -165,7 +165,7 @@ void App::selectDriver(int index) {
   refresh(true);
 }
 
-void App::nextCamera() { setCamera(CameraMode((int(scene_.cameraMode()) + 1) % 5)); }
+void App::nextCamera() { setCamera(CameraMode((int(scene_.cameraMode()) + 1) % (int(CameraMode::Detail) + 1))); }
 
 void App::setElevationScale(double scale) {
   elevationScale = scale;

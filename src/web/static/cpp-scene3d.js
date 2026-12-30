@@ -7,7 +7,7 @@ import { WEBGL_UNAVAILABLE_MESSAGE, showViewportNotice } from "/static/viewport-
 const MODEL_URL = "/static/models/f1-car.glb";
 const MAX_PIXEL_RATIO = 2;
 // Both lists follow the enums in cpp/scene
-const CAMERA_MODES = ["orbit", "chase", "onboard", "heli", "top"];
+const CAMERA_MODES = ["orbit", "chase", "onboard", "heli", "top", "detail"];
 const FEATURES = [
   "tags", "drsZones", "corners", "trail", "crowds", "weather", "cinematic", "hdriSky", "softShadows",
   "terrainDeformation", "suspension", "bloom", "reflections", "globalIllumination", "clouds",

@@ -31,7 +31,7 @@ class Canvas {
   void fillRect(double x, double y, double w, double h, Paint paint);
   /** Paints every pixel with what `shade` returns for its centre. */
   void shade(const std::function<Paint(double x, double y)>& shade);
-  /** Capital letters and spaces, centred on (x, y). */
+  /** Sign lettering and digits, centred on (x, y). */
   void fillText(const std::string& text, double x, double y, double height, Paint paint);
 
   /** RGBA rows, bottom row first, as OpenGL expects. */

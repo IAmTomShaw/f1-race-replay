@@ -141,32 +141,55 @@ def lathe(name, profile, segments):
 def build_body():
     # z, centre height, half width, half height
     nose_and_tub = smooth_sections([
-        (2.74, 0.235, 0.055, 0.030),
-        (2.55, 0.250, 0.105, 0.055),
-        (2.10, 0.305, 0.150, 0.090),
-        (1.60, 0.370, 0.195, 0.130),
-        (1.05, 0.420, 0.250, 0.175),
-        (0.55, 0.440, 0.315, 0.200),
-        (0.05, 0.440, 0.345, 0.215),
-        (-0.55, 0.440, 0.330, 0.235),
-        (-1.20, 0.420, 0.255, 0.215),
+        (2.91, 0.155, 0.046, 0.025),
+        (2.76, 0.192, 0.085, 0.047),
+        (2.27, 0.295, 0.131, 0.077),
+        (1.65, 0.405, 0.164, 0.103),
+        (1.12, 0.469, 0.215, 0.143),
+        (0.67, 0.474, 0.290, 0.166),
+        (0.26, 0.452, 0.348, 0.189),
+        (-0.30, 0.444, 0.353, 0.218),
+        (-0.79, 0.430, 0.333, 0.240),
+        (-1.20, 0.412, 0.262, 0.226),
         (-1.85, 0.385, 0.150, 0.160),
         (-2.35, 0.350, 0.075, 0.085),
     ], 4)
-    loft("chassis__paint", [superellipse(0, y, z, w, h, 2.9) for z, y, w, h in nose_and_tub])
+    loft("chassis__paint", [superellipse(0, y, z, w, h, 3.1) for z, y, w, h in nose_and_tub])
+    # The racing stripe follows the crown of the nose, narrowing at the cockpit.
+    stripe = []
+    for z, y, w, h in nose_and_tub:
+        if z < 0.88:
+            break
+        fraction = min(0.73, (z - 0.84) * 1.6)
+        top = [(w * u, y + h * (1 - abs(u)**3.1)**(1/3.1) + 0.002, z)
+               for u in (fraction * i / 4 for i in range(-4, 5))]
+        stripe.append(top + [(x, height - 0.006, z) for x, height, z in reversed(top)])
+    loft("chassis__ivory", stripe)
 
-    engine_cover = smooth_sections([
-        (-0.20, 0.770, 0.120, 0.120),
-        (-0.42, 0.765, 0.135, 0.135),
-        (-0.80, 0.710, 0.130, 0.150),
-        (-1.30, 0.610, 0.095, 0.150),
-        (-1.85, 0.500, 0.055, 0.120),
-        (-2.20, 0.430, 0.030, 0.070),
-    ], 4)
-    loft("chassis__paint", [superellipse(0, y, z, w, h, 2.3) for z, y, w, h in engine_cover])
-    # Air intake mouth, and the fin running back from it
-    loft("chassis__dark", [superellipse(0, 0.775, z, 0.092, 0.088, 2.3) for z in (-0.188, -0.21)])
-    plate("chassis__paint", [(-0.75, 0.80), (-1.35, 0.735), (-2.10, 0.665), (-2.16, 0.46), (-1.30, 0.62)], 0, 0.014)
+    # The shoulders blend into a nearly vertical number panel. Its sides are
+    # flat at x = +/-0.163 between z=-0.52 and -1.05 for the C++ decals.
+    cover = [
+        (-0.185, 0.126, 0.935, 0.608), (-0.26, 0.150, 0.975, 0.560),
+        (-0.38, 0.160, 0.985, 0.510), (-0.52, 0.163, 0.978, 0.455),
+        (-0.78, 0.163, 0.956, 0.420), (-1.05, 0.163, 0.924, 0.402),
+        (-1.26, 0.135, 0.885, 0.388), (-1.49, 0.098, 0.828, 0.380),
+        (-1.82, 0.051, 0.715, 0.360), (-2.19, 0.028, 0.540, 0.345),
+    ]
+    rings = []
+    for z, w, roof, base in cover:
+        edge = [(0, roof), (0.56*w, roof-0.006), (0.86*w, roof-0.021),
+                (w, roof-0.055), (w, base+0.13), (1.38*w, base+0.045), (1.63*w, base)]
+        rings.append([(x, y, z) for x, y in edge + [(-x, y) for x, y in reversed(edge[1:])]])
+    loft("chassis__paint", rings)
+    loft("chassis__carbon", [superellipse(0, 0.817, z, 0.137, 0.122, 2.9) for z in (-0.165, -0.22)])
+    loft("chassis__dark", [superellipse(0, 0.818, z, 0.115, 0.097, 2.9) for z in (-0.158, -0.17)])
+    plate("chassis__paint", [(-0.65, 0.944), (-1.95, 0.862), (-2.12, 0.548), (-1.52, 0.60)], 0, 0.018)
+    for side in (-1, 1):
+        # Swept diagonal accent around the rear shoulder.
+        loft("chassis__ivory", [[(side*(x+d), y, z+u) for d, u in
+                                  ((-0.008, 0), (0.004, 0), (0.016, 0.125), (-0.008, 0.125))]
+                                 for x, y, z in ((0.166, 0.534, -1.051), (0.166, 0.646, -1.064),
+                                                 (0.148, 0.76, -1.205), (0.119, 0.836, -1.375))])
 
     # Head-rest surround and cockpit opening
     cockpit = smooth_sections([(0.66, 0.632, 0.120, 0.020), (0.42, 0.655, 0.200, 0.026), (0.05, 0.665, 0.225, 0.028), (-0.22, 0.672, 0.170, 0.030)], 4)
@@ -175,18 +198,41 @@ def build_body():
     for side in (-1, 1):
         # z, centre x, centre height, half width, half height: undercut at the front, ramping down aft
         pod = smooth_sections([
-            (0.62, 0.520, 0.500, 0.200, 0.105),
-            (0.35, 0.540, 0.480, 0.255, 0.140),
-            (-0.20, 0.535, 0.440, 0.275, 0.165),
-            (-0.80, 0.470, 0.365, 0.245, 0.155),
-            (-1.30, 0.360, 0.285, 0.170, 0.100),
-            (-1.72, 0.250, 0.235, 0.085, 0.050),
+            (0.635, 0.530, 0.508, 0.213, 0.089),
+            (0.532, 0.548, 0.496, 0.253, 0.118),
+            (0.262, 0.551, 0.470, 0.287, 0.140),
+            (-0.165, 0.537, 0.438, 0.289, 0.154),
+            (-0.625, 0.515, 0.393, 0.281, 0.133),
+            (-1.005, 0.466, 0.355, 0.253, 0.103),
+            (-1.34, 0.376, 0.352, 0.205, 0.077),
+            (-1.715, 0.242, 0.384, 0.117, 0.039),
         ], 4)
-        loft("chassis__paint", [superellipse(side * x, y, z, w, h, 3.2) for z, x, y, w, h in pod])
-        loft("chassis__dark", [superellipse(side * 0.525, 0.505, z, 0.165, 0.070, 3.0) for z in (0.60, 0.632)])
+        # Broad top lip, hollowed underside and a climbing tail.
+        shell, stripe = [], []
+        for z, x, y, w, h in pod:
+            def point(a, b):
+                return (side * (x + w*a), y + h*b, z)
+            shell.append([point(a, b) for a, b in [
+                (-1.15, 0.48), (-0.72, 0.91), (-0.12, 1.0), (0.73, 0.96),
+                (0.95, 0.82), (1, 0.54), (0.99, 0.04), (0.91, -0.34),
+                (0.77, -0.66), (0.48, -0.91), (0.10, -1), (-0.90, -0.96)]])
+            stripe.append([point(a, b) for a, b in [
+                (0.944, -0.255), (0.926, -0.358), (0.782, -0.686),
+                (0.61, -0.84), (0.54, -0.77), (0.86, -0.25)]])
+        loft("chassis__paint", shell)
+        loft("chassis__ivory", stripe)
+        for look, w, h, z in (("carbon", 0.207, 0.084, 0.643), ("dark", 0.194, 0.072, 0.648)):
+            loft("chassis__" + look, [superellipse(side*0.535, 0.507, depth, w, h, 4.5)
+                                      for depth in (z, 0.625)])
+        slab("chassis__paint", [(side*x, z) for x,z in ((0.3, 0.62), (0.745, 0.62),
+             (0.72, 0.756), (0.37, 0.77))], 0.412, 0.012)
+        for k in range(6):
+            z = -0.18 - k * 0.052
+            x = side * (0.827 - k * 0.0027)
+            plate("chassis__dark", [(z, 0.438), (z-0.026, 0.53), (z-0.052, 0.53), (z-0.02, 0.438)], x, 0.009)
 
         # Mirror on two stays
-        loft("chassis__paint", [superellipse(side * 0.60, 0.735, z, w, 0.040, 3.5, 16) for z, w in ((0.60, 0.075), (0.65, 0.090), (0.69, 0.050))])
+        loft("chassis__paint", [superellipse(side * 0.60, 0.722, z, w, 0.040, 3.5, 16) for z, w in ((0.60, 0.075), (0.65, 0.090), (0.69, 0.050))])
         tube("chassis__carbon", [(side * 0.31, 0.60, 0.60), (side * 0.55, 0.72, 0.64)], 0.010, 6)
 
 
@@ -207,28 +253,39 @@ def build_floor():
 
 
 def build_wings():
-    spans = [-0.96, -0.80, -0.55, -0.30, -0.13, 0, 0.13, 0.30, 0.55, 0.80, 0.96]
-    # Front wing: four elements, dropping to the neutral section and rising to the endplates
-    elements = [("carbon", 2.93, 0.120, 0.24, 0.05), ("paint", 2.72, 0.142, 0.19, 0.20), ("paint", 2.56, 0.186, 0.17, 0.34), ("carbon", 2.42, 0.250, 0.13, 0.48)]
-    for index, (material, z, y, chord, angle) in enumerate(elements):
-        stations = []
-        for x in spans:
-            t = abs(x) / 0.96
-            if index and abs(x) < 0.12:
-                continue
-            stations.append((x, y + 0.035 * t * t, z - 0.20 * t * t, chord * (1.05 - 0.25 * t), angle, 0.020))
-        halves = [stations] if not index else [[s for s in stations if s[0] < 0], [s for s in stations if s[0] > 0]]
-        for half in halves:
-            wing(f"chassis__{material}", half)
+    # Each flap is cambered, rising over the inner span and washing out
+    # towards the wheel. The slots remain open between adjacent aerofoils.
     for side in (-1, 1):
-        plate("chassis__paint", [(2.76, 0.10), (2.70, 0.27), (2.36, 0.40), (2.18, 0.38), (2.16, 0.10)], side * 0.965, 0.016)
+        for i, look in enumerate(("carbon", "ivory", "paint", "ivory")):
+            stations = []
+            for t in (0, 0.12, 0.24, 0.40, 0.58, 0.76, 0.88, 0.96, 1):
+                x = (0.045 if i else 0) + (0.987 if not i else 0.942) * t
+                arch = math.sin(math.pi * t)
+                y = 0.102 + 0.018*t + i*(0.031 + 0.024*arch) + 0.015*arch
+                z = 2.982 - 0.151*i - 0.207*t*t
+                stations.append((side*x, y, z, 0.187-0.016*t, 0.055+i*(0.084+0.065*arch), 0.017))
+            wing("chassis__" + look, stations)
+        plate("chassis__carbon", [(2.805, 0.102), (2.66, 0.215), (2.425, 0.298),
+              (2.20, 0.284), (2.165, 0.118)], side * 0.987, 0.016)
+        plate("chassis__paint", [(2.76, 0.146), (2.59, 0.23), (2.42, 0.284),
+              (2.21, 0.272), (2.255, 0.242), (2.54, 0.199)], side*0.998, 0.009)
+        slab("chassis__ivory", [(side*x,z) for x,z in
+             ((0.986,2.78), (1.055,2.62), (1.065,2.23), (0.986,2.165))], 0.102, 0.014)
+        # Carbon pillars join the front mainplane to the nose.
+        plate("chassis__carbon", [(2.795,0.114),(2.759,0.189),(2.573,0.19),(2.644,0.114)],side*0.048)
 
     # Rear wing: swept main plane, beam wing, endplates and swan neck
     wing("chassis__carbon", [(x, 0.775 + 0.03 * (abs(x) / 0.52) ** 3, -2.14, 0.30, 0.16, 0.030) for x in (-0.52, -0.40, -0.2, 0, 0.2, 0.40, 0.52)])
     wing("chassis__carbon", [(x, 0.42, -2.20, 0.19, 0.30, 0.018) for x in (-0.50, -0.25, 0, 0.25, 0.50)])
     for side in (-1, 1):
-        plate("chassis__paint", [(-2.10, 0.70), (-2.12, 0.93), (-2.24, 1.03), (-2.64, 1.03), (-2.66, 0.62), (-2.50, 0.32), (-2.28, 0.32)], side * 0.53, 0.016)
+        plate("chassis__carbon", [(-2.10, 0.70), (-2.12, 0.93), (-2.24, 1.03), (-2.64, 1.03), (-2.66, 0.62), (-2.50, 0.32), (-2.28, 0.32)], side * 0.53, 0.016)
         tube("chassis__carbon", [(side * 0.07, 0.42, -2.08), (side * 0.07, 0.72, -2.06), (side * 0.07, 0.86, -2.14), (side * 0.07, 0.83, -2.26)], 0.013, 6)
+        plate("chassis__paint", [(-2.16, 0.91), (-2.25, 1.035), (-2.646, 1.035),
+              (-2.646, 0.815), (-2.58, 0.90)], side*0.541, 0.009)
+        for k in range(3):
+            z = -2.33 - 0.086*k
+            plate("chassis__ivory", [(z, 0.964), (z-0.045,0.964),
+                  (z-0.089,0.923), (z-0.044,0.923)], side*0.547, 0.006)
     # DRS flap, relative to its hinge
     wing("drs__drs", [(x, 0, 0, 0.23, 0.0, 0.018) for x in (-0.515, -0.25, 0, 0.25, 0.515)])
 
@@ -255,7 +312,14 @@ def build_cockpit():
         visor.append(outer + inner)
     loft("chassis__dark", visor)
     # On-board camera pods and the rear light
-    loft("chassis__dark", [superellipse(0, 0.925, z, 0.085, 0.022, 3, 12) for z in (-0.40, -0.32)])
+    tube("chassis__paint", [(0, 0.951, -0.36), (0, 1.016, -0.36)], 0.028)
+    for side in (-1, 1):
+        tube("chassis__carbon", [(side*0.142, 0.58, 1.16), (side*0.142, 0.704, 1.105)], 0.007, 5)
+        tube("chassis__carbon", [(side*0.275, 0.66, -0.24), (side*0.272, 0.682, 0.25),
+                                (side*0.207, 0.657, 0.508)], 0.022, 8)
+    loft("chassis__rim", [superellipse(0, 0.49, z, 0.068, 0.064) for z in (-2.14,-2.37)])
+    loft("chassis__dark", [superellipse(0, 0.49, z, 0.055, 0.051) for z in (-2.36,-2.378)])
+    loft("chassis__dark", [superellipse(0, 1.016, z, 0.125, 0.019, 3, 12) for z in (-0.40, -0.32)])
     loft("chassis__brake", [[(x, y, z) for x, y in ((-0.045, 0.27), (0.045, 0.27), (0.045, 0.42), (-0.045, 0.42))] for z in (-2.45, -2.50)])
 
 
@@ -268,14 +332,19 @@ def build_wheel():
         (half - 0.040, 0.348), (half - 0.012, 0.332), (half, 0.305), (half, 0.262), (half - 0.015, 0.235),
     ], 40)
     lathe("wheel__rim", [(-half + 0.015, 0.236), (-half + 0.03, 0.222), (half - 0.03, 0.222), (half - 0.004, 0.232), (half - 0.015, 0.238)], 40)
-    lathe("wheel__rim", [(0.095, 0.224), (0.110, 0.120), (0.135, 0.055), (0.135, 0.0)], 40)
+    lathe("wheel__dark", [(0.095, 0.224), (0.110, 0.120), (0.135, 0.055), (0.135, 0.0)], 40)
     lathe("wheel__dark", [(-0.10, 0.222), (-0.10, 0.03)], 40)
     # Painted compound band on the outer sidewall
-    lathe("wheel__band", [(half + 0.0015, 0.272), (half + 0.0035, 0.284), (half + 0.0015, 0.297)], 40)
-    for k in range(10):
-        a = math.tau * k / 10
+    lathe("wheel__band", [(half + 0.0015, 0.282), (half + 0.0035, 0.288), (half + 0.0015, 0.294)], 40)
+    # Recessed spokes, polished edge and central locking nut.
+    lathe("wheel__rim", [(0.161, 0.224), (0.171, 0.229), (0.162, 0.232)], 48)
+    lathe("wheel__band", [(0.156, 0.037), (0.16, 0.052), (0.156, 0.056)], 24)
+    lathe("wheel__rim", [(0.136, 0.036), (0.181, 0.033), (0.184, 0.016)], 12)
+    lathe("wheel__dark", [(0.182, 0.018), (0.182, 0)], 12)
+    for k in range(14):
+        a = math.tau * k / 14
         rings = []
-        for r, x, w in ((0.05, 0.142, 0.016), (0.13, 0.130, 0.012), (0.224, 0.135, 0.018)):
+        for r, x, w in ((0.046, 0.148, 0.012), (0.13, 0.133, 0.008), (0.224, 0.147, 0.010)):
             c, s = math.cos(a), math.sin(a)
             rings.append([(px, r * c - pw * s, r * s + pw * c) for px, pw in ((x - 0.03, -w), (x + 0.012, -w), (x + 0.012, w), (x - 0.03, w))])
         loft("wheel__rim", rings)
@@ -303,9 +372,10 @@ def create_objects():
 
 
 PREVIEW_LOOK = {
-    "paint": ((0.02, 0.10, 0.55), 0.3, 0.3), "carbon": ((0.02, 0.02, 0.025), 0.3, 0.45), "dark": ((0.005, 0.005, 0.006), 0, 0.7),
+    "ivory": ((0.84, 0.93, 0.98), 0.28, 0.24),
+    "paint": ((0.80, 0.064, 0.018), 0.3, 0.3), "carbon": ((0.02, 0.02, 0.025), 0.3, 0.45), "dark": ((0.005, 0.005, 0.006), 0, 0.7),
     "helmet": ((0.9, 0.5, 0.05), 0.2, 0.2), "rubber": ((0.012, 0.012, 0.013), 0, 0.85), "rim": ((0.12, 0.12, 0.14), 0.9, 0.3),
-    "band": ((0.8, 0.02, 0.01), 0, 0.6), "brake": ((0.7, 0.01, 0.01), 0, 0.5), "drs": ((0.02, 0.10, 0.55), 0.3, 0.3),
+    "band": ((0.8, 0.02, 0.01), 0, 0.6), "brake": ((0.7, 0.01, 0.01), 0, 0.5), "drs": ((0.80, 0.064, 0.018), 0.3, 0.3),
 }
 
 

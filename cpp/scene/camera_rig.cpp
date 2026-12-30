@@ -9,6 +9,7 @@ CameraRig::CameraRig() {
 
 void CameraRig::setMode(CameraMode mode, double circuitSpan) {
   mode_ = mode;
+  camera.fovY = mode == CameraMode::Detail ? 42 : 52;
   controls.isEnabled = isFree();
   if (mode != CameraMode::Top) return;
   controls.target = {};
@@ -37,6 +38,14 @@ void CameraRig::update(const CameraSubject* subject, double dt) {
   if (mode_ == CameraMode::Chase) {
     const double s = std::max(1.0, subject->scale * 0.75);
     glideTo(p + f * (-13.5 * s) + Vec3{0, 4.8 * s, 0}, p + f * (11 * s) + Vec3{0, 1.1 * s, 0}, share, share);
+  } else if (mode_ == CameraMode::Detail) {
+    // A front three-quarter tracking shot, keeping the entire wing in frame.
+    const Vec3 side = normalize(cross({0, 1, 0}, f));
+    const Vec3 up = cross(f, side);
+    const Vec3 at = p + (up * 0.44 + f * 0.52) * subject->scale;
+    const double scale = subject->scale * std::max(1.0, 1.48 / camera.aspect);
+    camera.position = at + (side * 6.3 + f * 4.5 + up * 2.34) * scale;
+    camera.lookAt(at);
   } else if (mode_ == CameraMode::Onboard) {
     // Above the cockpit, moving a little with the springs
     camera.position = p + Vec3{0, (1.08 + subject->heave * 0.65) * subject->scale, 0} + f * (-0.1 * subject->scale);

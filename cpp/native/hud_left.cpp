@@ -13,11 +13,12 @@ struct CameraButton {
   CameraMode mode;
   const char *text, *hint;
 };
-constexpr std::array<CameraButton, 5> kCameras{{{CameraMode::Orbit, "Orbit 3D", "Free 3D Orbit (Mouse drag / wheel)"},
+constexpr std::array<CameraButton, 6> kCameras{{{CameraMode::Orbit, "Orbit 3D", "Free 3D Orbit (Mouse drag / wheel)"},
                                                 {CameraMode::Chase, "Chase", "3rd-person Chase Cam behind selected driver"},
                                                 {CameraMode::Onboard, "Onboard", "Halo / T-Cam Onboard POV"},
                                                 {CameraMode::Heli, "Heli TV", "Broadcast Helicopter Camera"},
-                                                {CameraMode::Top, "Top Map", "Overhead Pit Wall Map"}}};
+                                                {CameraMode::Top, "Top Map", "Overhead Pit Wall Map"},
+                                                {CameraMode::Detail, "Car Detail", "Front three-quarter view of the selected car"}}};
 
 struct Switch {
   Feature feature;

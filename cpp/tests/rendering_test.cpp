@@ -2,6 +2,8 @@
 #include <iostream>
 
 #include "particles.hpp"
+#include "cars.hpp"
+#include "camera_rig.hpp"
 
 using namespace f1;
 
@@ -14,6 +16,42 @@ void check(bool ok, const char* name) {
     std::cerr << "FAIL " << name << '\n';
     failures++;
   }
+}
+
+void checkCar() {
+  gfx::Node parent;
+  CarRig car(parent, 0xe80020, nullptr, "16");
+  check(car.raceNumber() == 16 && CarRig(parent, 0, nullptr, "N/A").raceNumber() < 0,
+        "race numbers come from the session and missing numbers stay blank");
+  const SuspensionPose pose{.chassisPitch = 0.03, .chassisRoll = -0.02, .wheelOffsets = {0.05, 0, -0.01, 0.03}, .steerAngle = 0.14};
+  car.pose(pose);
+  parent.updateWorld();
+  const auto arms = car.anchors(Anchor::Arm);
+  check(arms.size() == 20, "four wishbone links and a pushrod per corner");
+  for (size_t i = 0; i < kWheelCorners.size(); ++i) {
+    const auto& c = kWheelCorners[i];
+    for (size_t j = 0; j < 5; ++j) {
+      const Vec3 joint = transformPoint(arms.at(5 * i + j)->world, {0.5, 0, 0});
+      const Vec3 expected{c.x - c.side * 0.16, c.y + pose.wheelOffsets[i] + (j < 2 ? 0.092 : -0.105), c.z};
+      check(distance(joint, expected) < 1e-6, "links stay attached to the moving upright");
+    }
+  }
+  CameraRig rig;
+  rig.setMode(CameraMode::Detail, 500);
+  const CameraSubject subject{{0, 0, 0}, {0, 0, 1}, 2.2};
+  for (double aspect : {0.6, 1.6, 2.2}) {
+    rig.camera.aspect = aspect;
+    rig.update(&subject, 0.016);
+    const auto view = rig.camera.projection() * rig.camera.view();
+    for (double x : {-1.07, 1.07}) {
+      for (double z : {-2.66, 2.99}) {
+        const Vec3 p = transformPoint(view, Vec3{x, 0.15, z} * subject.scale);
+        check(std::abs(p.x) < 1 && std::abs(p.y) < 1 && p.z < 1, "both wings fit the detail view");
+      }
+    }
+  }
+  rig.setMode(CameraMode::Chase, 500);
+  check(rig.camera.fovY == 52, "switching away restores the normal lens");
 }
 
 void checkMirror() {
@@ -58,6 +96,7 @@ void checkStream(gfx::Primitive primitive, int vertices) {
 
 int main() {
   checkMirror();
+  checkCar();
   checkStream(gfx::Primitive::Points, 1);
   checkStream(gfx::Primitive::Lines, 2);
   return failures ? 1 : 0;

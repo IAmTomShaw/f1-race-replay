@@ -25,10 +25,13 @@ The Python server still downloads and prepares the race data. Both the page and 
 | Address | Drawing | Calculations |
 | --- | --- | --- |
 | `/` | C++ | C++ |
+| `/?car=LEC` | C++ with the demo in Car Detail view | C++ |
 | `/?renderer=three` | Three.js | JavaScript |
 | `/?renderer=three&maths=cpp` | Three.js | C++ |
 
 ## Cinematic rendering
+
+Choose **Car Detail** and click a driver in the timing tower for a front three-quarter view. This camera isolates the selected car while the session continues. Pause to inspect the wing slots, double wishbones and sidepod inlets. The C++ renderer draws each driver's race number on both sides of the engine cover. The shared mesh comes from [the Blender generator](../tools/blender/build_f1_car.py).
 
 Start the demo and choose **Chase** or **Onboard**. Leave **Weather**, **Cinematic**, **Reflections** and **Bloom** on and move the timeline to rain. Watch the road beneath the cars for reflected scenery, ripple distortion and tyre spray.
 

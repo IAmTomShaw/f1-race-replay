@@ -251,7 +251,7 @@ class PitWall3DApp {
       } else if (e.key === "m" || e.key === "M") {
         this.soundControls.toggle();
       } else if (e.key === "c" || e.key === "C") {
-        const modes = ["orbit", "chase", "onboard", "heli", "top"];
+        const modes = ["orbit", "chase", "onboard", "heli", "top", "detail"];
         const next = modes[(modes.indexOf(this.scene3d.cameraMode) + 1) % modes.length];
         this._setCameraMode(next);
       }
@@ -489,7 +489,10 @@ class PitWall3DApp {
 
     if (scenario) this._setCameraMode("orbit");
     this.scene3d.loadSessionScene(meta);
-    const driverIndex = scenario ? meta.drivers.findIndex((driver) => driver.code === scenario.driver) : 0;
+    const detailCode = meta.is_demo && !scenario ? new URLSearchParams(location.search).get("car")?.toUpperCase() : null;
+    const code = scenario?.driver ?? detailCode;
+    const driverIndex = code ? meta.drivers.findIndex((driver) => driver.code === code) : 0;
+    if (detailCode && driverIndex >= 0) this._setCameraMode("detail");
     this.selectDriver(Math.max(0, driverIndex));
   }
 
@@ -593,7 +596,7 @@ class PitWall3DApp {
     const telemetry = carTelemetryAt(this.floats, this.frameIndex, fmt.slots_per_frame, fmt.floats_per_slot);
     const view = this.scene3d.audioView();
     return {
-      mode: this.scene3d.cameraMode,
+      mode: this.scene3d.cameraMode === "detail" ? "chase" : this.scene3d.cameraMode,
       selected: this.selectedDriverIdx,
       camera: view?.camera ?? null,
       right: view?.right ?? null,

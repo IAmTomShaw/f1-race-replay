@@ -127,8 +127,10 @@ void ReplayScene::syncClouds() {
 }
 
 void ReplayScene::setCameraMode(CameraMode mode) {
-  if (mode != cameras_.mode()) cinematic_.resetMotion();
+  if ((mode == CameraMode::Detail) != (cameras_.mode() == CameraMode::Detail)) resetMotion();
+  else if (mode != cameras_.mode()) cinematic_.resetMotion();
   cameras_.setMode(mode, circuitSpan_);
+  if (selected_ >= 0 && selected_ < int(cars().size())) cars()[size_t(selected_)]->rig.setSelected(mode != CameraMode::Detail);
 }
 
 void ReplayScene::setElevationScale(double scale) {
@@ -148,12 +150,13 @@ void ReplayScene::setCarScale(double scale) {
 }
 
 void ReplayScene::selectDriver(int index) {
-  if (index != selected_) cinematic_.resetMotion();
+  if (index != selected_ && cameras_.mode() == CameraMode::Detail) resetMotion();
+  else if (index != selected_) cinematic_.resetMotion();
   selected_ = index;
   trailPoints_.clear();
   for (size_t i = 0; i < cars().size(); i++) {
     const bool isSelected = int(i) == index;
-    cars()[i]->rig.setSelected(isSelected);
+    cars()[i]->rig.setSelected(isSelected && cameras_.mode() != CameraMode::Detail);
     if (isSelected) trail_->mesh->material->color = hex(cars()[i]->color);
   }
 }
@@ -203,7 +206,7 @@ int ReplayScene::pointerUp(const gfx::PointerEvent& e) {
 void ReplayScene::moveSafetyCar(const FrameCursor& c, double dt) {
   clock_ += dt;
   const double x = c.window.at(c.now, 0, kSafetyX);
-  const bool isOut = std::isfinite(x) && c.window.at(c.now, 0, kSafetyAlpha) > 0.02;
+  const bool isOut = cameras_.mode() != CameraMode::Detail && std::isfinite(x) && c.window.at(c.now, 0, kSafetyAlpha) > 0.02;
   safetyCar_.group->isVisible = isOut;
   scene_.lamp.intensity = 0;
   if (!isOut) return;
@@ -281,7 +284,8 @@ void ReplayScene::update(const FrameWindow& window, double frameIndex, double dt
   if (!session_ || window.format.numFrames == 0 || window.floats.empty()) return;
   const FrameCursor cursor(window, frameIndex);
   moveSafetyCar(cursor, dt);
-  cars_.update({cursor, dt, elevationScale_, isAdvancing, hasFeature(Feature::SoftShadows), atmosphere()}, scenery_);
+  const int detail = cameras_.mode() == CameraMode::Detail ? selected_ : -1;
+  cars_.update({cursor, dt, elevationScale_, isAdvancing, hasFeature(Feature::SoftShadows), atmosphere(), detail}, scenery_);
   scenery_.sync(atmosphere().wetness);
 
   const CarState* car = followed();
@@ -319,9 +323,8 @@ std::vector<Label> ReplayScene::labels() const {
   };
   for (size_t i = 0; i < cars().size(); i++) {
     const CarState& car = *cars()[i];
-    // On board, the followed car's own tag would block the view
-    const bool isOwn = cameras_.mode() == CameraMode::Onboard && int(i) == selected_;
-    add(Label::Kind::Car, int(i), gfx::transformPoint(car.rig.group->world, {0, 1.35, 0}), car.isVisible && hasFeature(Feature::Tags) && !isOwn);
+    const bool hideTag = cameras_.mode() == CameraMode::Detail || (cameras_.mode() == CameraMode::Onboard && int(i) == selected_);
+    add(Label::Kind::Car, int(i), gfx::transformPoint(car.rig.group->world, {0, 1.35, 0}), car.isVisible && hasFeature(Feature::Tags) && !hideTag);
   }
   for (size_t i = 0; i < session_->track.corners.size(); i++) {
     const Corner& c = session_->track.corners[i];

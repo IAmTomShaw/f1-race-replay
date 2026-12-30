@@ -6,7 +6,7 @@
 namespace f1 {
 
 /** Which part of a car's skeleton a piece of bodywork follows. */
-enum class Anchor { Chassis, Drs, Wheel, Arm };
+enum class Anchor { Chassis, Drs, Wheel, Arm, Number };
 /** Colours that differ from car to car. */
 enum class Tint { None, Paint, Drs, Helmet, Band, Brake };
 
@@ -25,7 +25,7 @@ std::vector<CarPart> loadCarParts(std::span<const uint8_t> glb, SurfaceLibrary& 
 /** The moving skeleton of one car, without bodywork. Nose along +Z, roof along +Y. */
 class CarRig {
  public:
-  CarRig(gfx::Node& parent, uint32_t teamColor, gfx::NodePtr contactShadow);
+  CarRig(gfx::Node& parent, uint32_t teamColor, gfx::NodePtr contactShadow, const std::string& number);
 
   void pose(const SuspensionPose& pose);
   void spinWheels(double radians);
@@ -38,12 +38,14 @@ class CarRig {
   std::vector<const gfx::Node*> anchors(Anchor anchor) const;
   gfx::Color color(Tint tint) const { return colors_[size_t(tint)]; }
   double wheelSpin() const { return spin_; }
+  int raceNumber() const { return raceNumber_; }
 
   gfx::NodePtr group, contactShadow;
 
  private:
   struct Corner {
-    gfx::NodePtr upright, steer, spin, face, upperArm, lowerArm;
+    gfx::NodePtr upright, steer, spin, face;
+    std::array<gfx::NodePtr, 5> links;
   };
   static void placeArm(gfx::Node& arm, Vec3 inner, Vec3 outer);
 
@@ -51,6 +53,7 @@ class CarRig {
   std::vector<Corner> corners_;
   std::array<gfx::Color, 6> colors_;
   double spin_ = 0;
+  int raceNumber_ = -1;
 };
 
 /** Draws the bodywork of every car with one call per part. */

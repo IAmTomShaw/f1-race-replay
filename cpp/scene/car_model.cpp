@@ -31,6 +31,7 @@ std::map<std::string, MaterialPtr> makeMaterials(SurfaceLibrary& surfaces, bool 
   const Material lacquer{.shading = gfx::Shading::Coated, .roughness = 0.38, .metalness = 0.35};
   return {
       {"paint", finish(lacquer)},
+      {"ivory", finish({.shading = gfx::Shading::Coated, .color = hex(0xe8f6fa), .roughness = 0.28, .metalness = 0.18})},
       {"drs", finish(lacquer)},
       {"helmet", finish({.shading = gfx::Shading::Coated, .roughness = 0.25, .metalness = 0.1})},
       // The weave repeats every few centimetres; the model's UVs are in metres
@@ -44,7 +45,45 @@ std::map<std::string, MaterialPtr> makeMaterials(SurfaceLibrary& surfaces, bool 
 }
 
 /** One metre long along X: the skeleton stretches it between the chassis and the wheel. */
-CarPart armPart(MaterialPtr material) { return {Anchor::Arm, Tint::None, gfx::share(gfx::box(1, 0.026, 0.055)), std::move(material)}; }
+CarPart armPart(MaterialPtr material) { return {Anchor::Arm, Tint::None, gfx::share(gfx::box(1, 0.021, 0.038)), std::move(material)}; }
+
+// One atlas and one instanced draw for both flanks of every engine cover.
+CarPart numberPanels() {
+  constexpr int w = 64, h = 96;
+  Bytes atlas(w * h * 10 * 4);
+  for (int digit = 0; digit < 10; ++digit) {
+    gfx::Canvas tile(w, h);
+    tile.fillText(std::to_string(digit), w / 2, h / 2, 72, gfx::cssHex(0xffffff));
+    const Bytes pixels = tile.pixels();
+    for (int y = 0; y < h; ++y)
+      std::copy_n(pixels.begin() + y * w * 4, w * 4, atlas.begin() + (10 * y + digit) * w * 4);
+  }
+  gfx::Geometry panels;
+  for (const int side : {-1, 1}) {
+    for (const int slot : {0, 1}) {
+      const uint32_t start = uint32_t(panels.vertexCount());
+      for (const auto uv : {gfx::Vec2{0, 0}, {1, 0}, {1, 1}, {0, 1}}) {
+        const double along = (slot + uv.x - 1) * 0.165 + (uv.y - 0.5) * 0.042;
+        panels.positions.insert(panels.positions.end(), {side * 0.166f, float(0.653 + uv.y * 0.235), float(-0.77 - side * along)});
+        panels.normals.insert(panels.normals.end(), {float(side), 0, 0});
+        panels.uvs.insert(panels.uvs.end(), {float(2 * slot + uv.x), float(uv.y)});
+      }
+      panels.indices.insert(panels.indices.end(), {start, start + 1, start + 2, start, start + 2, start + 3});
+    }
+  }
+  Material numbers{.roughness = 0.34, .map = gfx::imageTexture(atlas.data(), w * 10, h, {}), .alphaTest = 0.35};
+  numbers.vertexCode = R"(
+    float number = instanceExtra.x;
+    bool units = uv.x > 1.5;
+    float digit = units ? mod(number, 10.0) : floor(number / 10.0);
+    vMapUv.x = (digit + uv.x - (units ? 2.0 : 0.0)) * 0.1;
+    if (number < 10.0) {
+      if (units) transformed.z += sign(position.x) * 0.0825;
+      else transformed = vec3(0.0);
+    }
+  )";
+  return {Anchor::Number, Tint::None, gfx::share(std::move(panels)), gfx::share(std::move(numbers))};
+}
 
 gfx::GeometryPtr shifted(gfx::Geometry g, double y, double z) {
   g.translate(0, y, z);
@@ -110,6 +149,7 @@ std::vector<CarPart> loadCarParts(std::span<const uint8_t> glb, SurfaceLibrary& 
     for (size_t p = 0; p < node.mesh->primitives_count; p++) parts.push_back({anchor->second, tint == kTints.end() ? Tint::None : tint->second, readGeometry(node.mesh->primitives[p]), materials[look]});
   }
   if (parts.empty()) throw std::runtime_error("The car model has no parts");
+  parts.push_back(numberPanels());
   parts.push_back(armPart(makeMaterials(surfaces, false)["carbon"]));
   return parts;
 }

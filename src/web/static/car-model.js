@@ -19,6 +19,7 @@ function makeMaterials(vertexColors) {
   });
   return {
     paint: lacquer({}),
+    ivory: lacquer({ color: 0xe8f6fa, metalness: 0.18, roughness: 0.28 }),
     drs: lacquer({}),
     helmet: lacquer({ metalness: 0.1, roughness: 0.25 }),
     // The weave repeats every few centimetres; the model's UVs are in metres

@@ -3,7 +3,7 @@
 
 namespace f1 {
 
-enum class CameraMode { Orbit, Chase, Onboard, Heli, Top };
+enum class CameraMode { Orbit, Chase, Onboard, Heli, Top, Detail };
 
 /** The car that the follow cameras look at. */
 struct CameraSubject {
@@ -11,7 +11,7 @@ struct CameraSubject {
   double scale = 1, heave = 0, pitch = 0;
 };
 
-/** The five ways of watching: free orbit, chase, on board, helicopter and from straight above. */
+/** Free cameras and views that follow the selected car. */
 class CameraRig {
  public:
   CameraRig();

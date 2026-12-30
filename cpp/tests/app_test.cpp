@@ -172,7 +172,7 @@ void checkSwitches(Desk& desk) {
 
 void checkCameras(Desk& desk) {
   constexpr std::array<const char*, 5> kNames{"Orbit 3D", "Chase", "Onboard", "Heli TV", "Top Map"};
-  for (int i = 4; i >= 0; i--) {
+  for (int i = int(kNames.size()) - 1; i >= 0; i--) {
     desk.click(std::string("camera ") + kNames[size_t(i)]);
     desk.run(0.7);
     check(std::string("camera ") + kNames[size_t(i)], int(desk.app.scene().cameraMode()) == i);
@@ -482,7 +482,20 @@ int main(int count, char** arguments) {
     checkPlayback(desk);
     checkSound(desk);
     checkDialogs(desk);
+    desk.app.replay()->frameIndex = 32 * 12.5;
+    desk.click("driver HAM");
+    desk.click("camera Car Detail");
+    desk.run(0.3);
+    const auto drawn = [&] {
+      const auto& cars = desk.app.scene().cars();
+      return std::count_if(cars.begin(), cars.end(), [](const auto& car) { return car->rig.group->isVisible; });
+    };
+    check("Car Detail isolates the selected car", desk.app.scene().cameraMode() == CameraMode::Detail &&
+          drawn() == 1 && desk.app.scene().cars().at(size_t(desk.app.scene().selectedDriver()))->rig.group->isVisible);
+    save("app-detail");
     desk.app.setCamera(CameraMode::Onboard);
+    desk.run(0.1);
+    check("leaving Car Detail restores the field", drawn() > 1);
     desk.app.replay()->frameIndex = 165 * 12.5;
     desk.run(3);
     save("app-rain");

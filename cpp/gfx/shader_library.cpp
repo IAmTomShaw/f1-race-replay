@@ -10,6 +10,7 @@ const std::string kLitVertex = R"(
 layout(location = 3) in vec3 color;
 layout(location = 4) in mat4 instanceMatrix;
 layout(location = 8) in vec3 instanceColor;
+layout(location = 9) in vec3 instanceExtra;
 uniform mat4 shadowMatrix;
 uniform float shadowNormalBias;
 #ifdef MIRROR_PASS

@@ -35,7 +35,12 @@ NodePtr addSelectionRing(Node& parent) {
 
 // ---- One car ----
 
-CarRig::CarRig(Node& parent, uint32_t teamColor, NodePtr shadow) : group(parent.addGroup()), contactShadow(std::move(shadow)), chassis_(group->addGroup()), drs_(childAt(*chassis_, kDrsPivot)) {
+CarRig::CarRig(Node& parent, uint32_t teamColor, NodePtr shadow, const std::string& number)
+    : group(parent.addGroup()), contactShadow(std::move(shadow)), chassis_(group->addGroup()), drs_(childAt(*chassis_, kDrsPivot)) {
+  if (!number.empty() && number.size() <= 2 && number.find_first_not_of("0123456789") == std::string::npos) {
+    raceNumber_ = 0;
+    for (const char digit : number) raceNumber_ = 10 * raceNumber_ + digit - '0';
+  }
   for (const WheelCorner& c : kWheelCorners) {
     Corner corner;
     corner.upright = childAt(*group, {c.x, c.y, c.z});
@@ -44,8 +49,7 @@ CarRig::CarRig(Node& parent, uint32_t teamColor, NodePtr shadow) : group(parent.
     corner.face = corner.spin->addGroup();
     // The wheel model shows its outer face towards +X
     if (c.side < 0) corner.face->rotation = gfx::axisAngle({0, 1, 0}, kPi);
-    corner.upperArm = group->addGroup();
-    corner.lowerArm = group->addGroup();
+    for (auto& link : corner.links) link = group->addGroup();
     corners_.push_back(corner);
   }
   ring_ = addSelectionRing(*group);
@@ -72,10 +76,20 @@ void CarRig::pose(const SuspensionPose& p) {
     const double wheelY = c.y + p.wheelOffsets[i];
     corner.upright->position.y = wheelY;
     if (c.isFront) corner.steer->rotation = gfx::axisAngle({0, 1, 0}, p.steerAngle);
-    const double innerX = c.side * 0.3, outerX = c.x - c.side * 0.18;
-    const double chassisY = c.y + p.chassisHeave - p.chassisPitch * c.z + p.chassisRoll * innerX;
-    placeArm(*corner.upperArm, {innerX, chassisY + 0.15, c.z}, {outerX, wheelY + 0.11, c.z});
-    placeArm(*corner.lowerArm, {innerX, chassisY - 0.13, c.z}, {outerX, wheelY - 0.11, c.z});
+    // Double wishbones and an inclined pushrod. Inner pickups travel with
+    // the nose/gearbox and outer ball joints with the unsprung upright.
+    const auto pickup = [&](double y, double dz) {
+      return chassis_->position + gfx::rotate(chassis_->rotation, {c.side * 0.09, y, c.z + dz});
+    };
+    const double outerX = c.x - c.side * 0.16;
+    const Vec3 top{outerX, wheelY + 0.092, c.z}, bottom{outerX, wheelY - 0.105, c.z};
+    for (int j = 0; j < 2; ++j) {
+      const double dz = j ? 0.29 : -0.31;
+      const double body = c.isFront ? 0.395 - dz * 0.18 : 0.37 + dz * 0.08;
+      placeArm(*corner.links[j], pickup(body + 0.047, dz), top);
+      placeArm(*corner.links[j + 2], pickup(body - 0.062, dz), bottom);
+    }
+    placeArm(*corner.links[4], pickup(0.48, c.isFront ? -0.1 : 0.1), bottom);
   }
 }
 
@@ -94,12 +108,12 @@ void CarRig::setBraking(bool isBraking) { colors_[size_t(Tint::Brake)] = isBraki
 void CarRig::setTyre(int compound) { colors_[size_t(Tint::Band)] = hex(compound >= 0 && compound < int(std::size(kTyreColors)) ? kTyreColors[compound] : 0xcccccc); }
 
 std::vector<const Node*> CarRig::anchors(Anchor anchor) const {
-  if (anchor == Anchor::Chassis) return {chassis_.get()};
+  if (anchor == Anchor::Chassis || anchor == Anchor::Number) return {chassis_.get()};
   if (anchor == Anchor::Drs) return {drs_.get()};
   std::vector<const Node*> out;
   for (const Corner& c : corners_) {
     if (anchor == Anchor::Wheel) out.push_back(c.face.get());
-    else out.insert(out.end(), {c.upperArm.get(), c.lowerArm.get()});
+    else for (const auto& link : c.links) out.push_back(link.get());
   }
   return out;
 }
@@ -123,7 +137,8 @@ void CarFleet::rebuild() {
   for (const CarPart& part : parts_) {
     auto copies = gfx::Instances::withCapacity(int(rigs_.size() * rigs_[0]->anchors(part.anchor).size()), part.tint != Tint::None);
     copies.count = 0;
-    const bool isHidden = part.tint == Tint::Band || part.tint == Tint::Brake;  // too small to cast a shadow
+    if (part.anchor == Anchor::Number) copies.extra.resize(rigs_.size() * 3);
+    const bool isHidden = part.tint == Tint::Band || part.tint == Tint::Brake || part.anchor == Anchor::Number;
     meshes_.push_back(gfx::shadowed(group_->addInstances(part.geometry, part.material, std::move(copies)), !isHidden));
   }
 }
@@ -137,6 +152,10 @@ void CarFleet::update() {
     int slot = 0;
     for (const CarRig* rig : rigs_) {
       if (!rig->group->isVisible) continue;
+      if (parts_[i].anchor == Anchor::Number) {
+        if (rig->raceNumber() < 0) continue;
+        copies.extra[size_t(slot) * 3] = float(rig->raceNumber());
+      }
       for (const Node* node : rig->anchors(parts_[i].anchor)) {
         copies.setMatrix(slot, node->world);
         if (parts_[i].tint != Tint::None) copies.setColor(slot, rig->color(parts_[i].tint));

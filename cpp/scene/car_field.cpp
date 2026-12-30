@@ -41,7 +41,7 @@ double FrameCursor::blend(int slot, int field) const {
 // ---- Cars ----
 
 CarState::CarState(gfx::Node& parent, const Driver& d, gfx::NodePtr contactShadow)
-    : driver(d), color(gfx::parseHexColor(d.color, 0xe10600)), rig(parent, color, std::move(contactShadow)), pose(suspension.pose()) {}
+    : driver(d), color(gfx::parseHexColor(d.color, 0xe10600)), rig(parent, color, std::move(contactShadow), d.number), pose(suspension.pose()) {}
 
 CarField::CarField(gfx::Node& parent) : group_(parent.addGroup()), fleet_(parent), shadowMap_(paintContactShadow()) {
   gfx::Geometry shape = gfx::plane(2.75, 6.4);
@@ -208,7 +208,9 @@ void CarField::update(const Step& s, Scenery& scenery) {
   for (size_t i = 0; i < cars_.size(); i++) {
     CarState& car = *cars_[i];
     const int slot = int(i) + 1;  // slot 0 holds the frame's own data
-    car.isVisible = car.rig.group->isVisible = std::isfinite(s.cursor.window.at(s.cursor.now, slot, kX));
+    car.isVisible = std::isfinite(s.cursor.window.at(s.cursor.now, slot, kX));
+    // Keep every driver's suspension and telemetry live when inspecting a single car.
+    car.rig.group->isVisible = car.isVisible && (s.detailDriver < 0 || s.detailDriver == int(i));
     if (!car.isVisible) {
       car.hasPrevious = false;
       continue;
@@ -227,7 +229,7 @@ void CarField::update(const Step& s, Scenery& scenery) {
 
 std::vector<CarMotion> CarField::motion() const {
   std::vector<CarMotion> out;
-  for (const auto& car : cars_) out.push_back({car->isVisible, car->position, car->forward, scale_, car->speedKph, car->brakePct, car->pose.bottoming, car->pose.chassisHeave});
+  for (const auto& car : cars_) out.push_back({car->rig.group->isVisible, car->position, car->forward, scale_, car->speedKph, car->brakePct, car->pose.bottoming, car->pose.chassisHeave});
   return out;
 }
 

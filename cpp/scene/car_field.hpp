@@ -54,6 +54,7 @@ class CarField {
     double dt, elevationScale;
     bool isAdvancing, hasSoftShadows;
     const Atmosphere& atmosphere;
+    int detailDriver = -1;
   };
   void update(const Step& step, Scenery& scenery);
 
