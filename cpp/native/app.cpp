@@ -28,7 +28,7 @@ std::string titleOf(const LoadedReplay& loaded) {
 
 }  // namespace
 
-App::App(const std::string& serverUrl, std::span<const uint8_t> carModel, std::string settingsPath) : service_(serverUrl), settingsPath_(std::move(settingsPath)) {
+App::App(const std::string& serverUrl, std::span<const uint8_t> carModel, std::string soundFolder, std::string settingsPath) : service_(serverUrl), audio_(std::move(soundFolder)), settingsPath_(std::move(settingsPath)) {
   readSettings();
   audio_.setVolume(volume);
   if (!carModel.empty()) scene_.setCarModel(carModel);

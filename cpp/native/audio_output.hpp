@@ -3,14 +3,17 @@
 
 #include <memory>
 
-#include "synth.hpp"
+#include "sound_player.hpp"
 
 namespace f1::native {
 
-/** Plays the synthesiser through the computer's speakers. Off until it is switched on. */
+/** Plays the replay's sound through the computer's speakers. Off until it is switched on. */
 class AudioOutput {
  public:
-  /** Throws std::runtime_error when there is no sound device. */
+  /** @param soundFolder where the recordings are; they are read when sound is first switched on */
+  explicit AudioOutput(std::string soundFolder) : soundFolder_(std::move(soundFolder)) {}
+
+  /** Throws std::runtime_error when there is no sound device or a recording is missing. */
   void setEnabled(bool isEnabled);
   bool isEnabled() const { return isEnabled_; }
   /** @param percent 0 to 100 */
@@ -29,8 +32,9 @@ class AudioOutput {
   void open();
   void applyGain();
 
-  // The callback uses the synthesiser, so it has to outlive the stream
-  std::unique_ptr<Synth> synth_;
+  std::string soundFolder_;
+  // The callback uses the player, so it has to outlive the stream
+  std::unique_ptr<SoundPlayer> player_;
   std::vector<float> block_;
   std::unique_ptr<SDL_AudioStream, CloseStream> stream_;
   double volume_ = kDefaultVolumePercent;

@@ -120,7 +120,7 @@ function telemetryCase() {
 
 function audioCases() {
   const point = (r) => ({ x: random(-r, r), y: random(0, 20), z: random(-r, r) });
-  const mixes = ["orbit", "chase", "onboard", "heli", "top", "unknown", "no3d"].flatMap((mode) => times(4, (k) => {
+  const mixes = ["orbit", "chase", "onboard", "heli", "top", "detail", "unknown", "no3d"].flatMap((mode) => times(4, (k) => {
     const flat = mode === "no3d";
     const snap = {
       mode, selected: k === 3 ? 99 : k, camera: flat ? null : point(300), right: flat ? null : { x: random(-1, 1), y: 0, z: random(-1, 1) },

@@ -284,6 +284,7 @@ void checkAudio(const json& cases) {
     near("wind", mix.wind, want["ambience"]["wind"]);
     near("rain", mix.rain, want["ambience"]["rain"]);
     near("crowd", mix.crowd, want["ambience"]["crowd"]);
+    near("cheer", mix.cheer, want["ambience"]["cheer"]);
     near("rotor", mix.rotor, want["ambience"]["rotor"]);
     same("engines", mix.engines.size(), want["engines"].size());
     for (size_t i = 0; i < std::min(mix.engines.size(), want["engines"].size()); i++) {

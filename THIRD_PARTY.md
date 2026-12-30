@@ -1,4 +1,4 @@
-# Third-party software in the 3D replay
+# Third-party software and recordings in the 3D replay
 
 | Software | Used for | Copyright | License |
 | --- | --- | --- | --- |
@@ -11,6 +11,21 @@
 | [libcurl](https://curl.se) | The desktop app's requests to the server | © Daniel Stenberg and contributors | curl |
 
 SDL and libcurl are used as installed on the computer and are not part of this project.
+
+## Sound recordings
+
+The loops in `src/web/static/sounds` are made from these recordings on [Freesound](https://freesound.org) by `tools/sound/build_loops.py`. All of them are published under [Creative Commons Zero](https://creativecommons.org/publicdomain/zero/1.0/) (public domain), so no credit is required; it is given with thanks.
+
+| Recording | By | Used for |
+| --- | --- | --- |
+| [Monza track side](https://freesound.org/s/410894/) | wandererscapes | F1 engine at high revs, V6 hybrids at the 2014 Italian Grand Prix |
+| [6-cyl V-6 Formula Race Car](https://freesound.org/s/185152/) | Ears68 | F1 engine at low and middling revs |
+| [Maserati GranTurismo](https://freesound.org/s/585215/) | myeclecticself | Safety car, a V8 |
+| [Car Strong Wind Noise](https://freesound.org/s/439242/) | FunWithSound | Wind |
+| [Rain, constant heavy wash](https://freesound.org/s/572701/) | TRP | Rain |
+| [Large crowd from above](https://freesound.org/s/360699/) | eguobyte | Crowd |
+| [Crowd Cheering](https://freesound.org/s/730908/) | SoundBiterSFX | Crowd as cars go past |
+| [Helicopter overhead](https://freesound.org/s/345084/) | metrostock99 | TV helicopter |
 
 ## MIT License
 

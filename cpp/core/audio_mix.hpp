@@ -8,7 +8,7 @@
 namespace f1 {
 
 // What the replay should sound like for a camera view: which cars you hear, how loud, from which
-// side and at what pitch, plus wind, rain, crowd and rotor. A synthesiser turns this into sound.
+// side and at what pitch, plus wind, rain, crowd and rotor. SoundPlayer plays this from recordings.
 
 inline constexpr int kNoVoice = -1;
 inline constexpr int kSafetyCarId = 1000;
@@ -70,7 +70,7 @@ struct SoundMix {
   bool isCockpit = false;
   double busCutoff = 18000;
   std::vector<EngineVoice> engines;  // loudest first
-  double wind = 0, rain = 0, crowd = 0, rotor = 0;
+  double wind = 0, rain = 0, crowd = 0, cheer = 0, rotor = 0;
 };
 
 SoundMix mixSoundscape(const SoundSnapshot& snapshot);

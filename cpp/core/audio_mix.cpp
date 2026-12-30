@@ -12,6 +12,7 @@ using Mic = Soundscape::Mic;
 const std::map<std::string, Soundscape> kSoundscapes{
     {"orbit", {"Trackside mic", Mic::Focus, false, false, 1, 30, 0.15, 1, 0, 1, 0.8, 0, 18000}},
     {"chase", {"Chase cam", Mic::Camera, true, false, 0.9, 14, 0, 1, 0.35, 0.8, 1, 0, 18000}},
+    {"detail", {"Car detail", Mic::Car, true, false, 1, 10, 0, 1, 0.2, 0.25, 0.8, 0, 18000}},
     {"onboard", {"Cockpit", Mic::Car, true, true, 1, 10, 0, 1.4, 1, 0.4, 0.9, 0, 18000}},
     {"heli", {"TV helicopter", Mic::Focus, true, false, 0.75, 60, 0, 1, 0, 0.5, 0.5, 0.5, 9000}},
     {"top", {"Pit wall", Mic::Focus, false, false, 0.3, 150, 0.15, 1, 0, 0.3, 0.4, 0, 1400}},
@@ -30,7 +31,7 @@ constexpr double kCrowdRefM = 60, kCrowdExcitementM = 180, kCrowdFullCars = 4;
 double finiteOr(double v, double fallback) { return std::isfinite(v) ? v : fallback; }
 double throttleShare(double throttle) { return clamp01(finiteOr(throttle, 0) / 100); }
 double throttleGain(double share) { return 0.55 + 0.45 * share; }
-double throttleCutoff(double share) { return 900 + 5200 * share; }
+double throttleCutoff(double share) { return 1600 + 12400 * share; }
 double airCutoff(double d, double ref) { return 600 + 15400 / (1 + d / (ref * 3)); }
 
 Vec3 velocityOf(const SoundCar& car) {
@@ -54,14 +55,19 @@ EngineVoice spatialVoice(int id, bool isSafetyCar, double frequency, double shar
           share};
 }
 
-double crowdLevel(const std::vector<Vec3>& stands, Vec3 mic, const std::vector<SoundCar>& cars) {
-  if (stands.empty()) return 0;
+struct Crowd {
+  double proximity = 0, excitement = 0;  // both 0 to 1
+};
+
+/** How close the nearest grandstand is, and how much the cars there excite it. */
+Crowd crowdNear(const std::vector<Vec3>& stands, Vec3 mic, const std::vector<SoundCar>& cars) {
+  if (stands.empty()) return {};
   const Vec3 nearest = *std::min_element(stands.begin(), stands.end(),
                                          [&](Vec3 a, Vec3 b) { return distance(a, mic) < distance(b, mic); });
   const double passing = double(std::count_if(cars.begin(), cars.end(), [&](const SoundCar& c) {
     return c.pos && distance(*c.pos, nearest) < kCrowdExcitementM;
   }));
-  return kCrowdRefM / (kCrowdRefM + distance(nearest, mic)) * (0.45 + 0.55 * std::min(1.0, passing / kCrowdFullCars));
+  return {kCrowdRefM / (kCrowdRefM + distance(nearest, mic)), std::min(1.0, passing / kCrowdFullCars)};
 }
 
 }  // namespace
@@ -136,7 +142,10 @@ SoundMix mixSoundscape(const SoundSnapshot& snap) {
   const bool has3d = snap.camera && snap.focus && snap.right;
   const Soundscape& scape = has3d ? soundscape(snap.mode) : kEngineOnly;
   std::vector<SoundCar> running;
-  std::copy_if(snap.cars.begin(), snap.cars.end(), std::back_inserter(running), [](auto& c) { return c.isPresent; });
+  const bool solo = snap.mode == "detail";
+  std::copy_if(snap.cars.begin(), snap.cars.end(), std::back_inserter(running), [&](const SoundCar& c) {
+    return c.isPresent && (!solo || c.id == snap.selected);
+  });
   const auto heroIt = std::find_if(running.begin(), running.end(), [&](auto& c) { return c.id == snap.selected; });
   const SoundCar* hero = heroIt == running.end() ? nullptr : &*heroIt;
 
@@ -163,7 +172,7 @@ SoundMix mixSoundscape(const SoundSnapshot& snap) {
       mix.engines.push_back(spatialVoice(car.id, false, frequency, share, car, mic));
     }
   }
-  if (has3d && snap.safetyCar && snap.safetyCar->pos) {
+  if (!solo && has3d && snap.safetyCar && snap.safetyCar->pos) {
     const double frequency = firingFrequency(safetyCarRpm(snap.safetyCar->speedKph), 8);
     mix.engines.push_back(spatialVoice(kSafetyCarId, true, frequency, 0.6, *snap.safetyCar, mic));
   }
@@ -173,7 +182,9 @@ SoundMix mixSoundscape(const SoundSnapshot& snap) {
   const double heroSpeed = hero ? std::max(0.0, finiteOr(hero->speedKph, 0)) : 0;
   mix.wind = scape.wind * std::min(1.0, std::pow(heroSpeed / 330, 2));
   mix.rain = scape.rain * clamp01(finiteOr(snap.rain, 0));
-  mix.crowd = has3d ? scape.crowd * crowdLevel(snap.stands, mic.pos, running) : 0;
+  const Crowd crowd = has3d ? crowdNear(snap.stands, mic.pos, running) : Crowd{};
+  mix.crowd = scape.crowd * crowd.proximity * (0.45 + 0.55 * crowd.excitement);
+  mix.cheer = scape.crowd * crowd.proximity * crowd.excitement;
   mix.rotor = scape.rotor;
   return mix;
 }

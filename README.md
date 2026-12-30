@@ -160,6 +160,8 @@ cmake --build cpp/build --parallel
 python main.py --desktop
 ```
 
+Click the speaker in the playback bar or press **M** to enable sound. The replay blends recorded engines at different revs and mixes in the safety car, wind, rain, crowds and helicopter according to the camera view. See [recording credits](./THIRD_PARTY.md#sound-recordings).
+
 **Cinematic** is on by default in the 3D display controls. It adds tyre spray in wet conditions, dust during hard braking on dry tracks, sunlit haze, motion blur, and color grading that adapts to the weather and time of day.
 
 **DEFAULT GUI MENU:** To use the new GUI menu system, you can simply run:

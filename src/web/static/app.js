@@ -596,7 +596,7 @@ class PitWall3DApp {
     const telemetry = carTelemetryAt(this.floats, this.frameIndex, fmt.slots_per_frame, fmt.floats_per_slot);
     const view = this.scene3d.audioView();
     return {
-      mode: this.scene3d.cameraMode === "detail" ? "chase" : this.scene3d.cameraMode,
+      mode: this.scene3d.cameraMode,
       selected: this.selectedDriverIdx,
       camera: view?.camera ?? null,
       right: view?.right ?? null,

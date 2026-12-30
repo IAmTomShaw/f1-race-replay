@@ -27,7 +27,7 @@ void check(const std::string& name, bool isOk, const std::string& detail = "") {
 /** The app with a pretend person in front of it. */
 class Desk {
  public:
-  Desk(const std::string& server, const std::string& settings) : window_(1440, 900, true), app(server, readModel(), settings), input_(app, hud) {
+  Desk(const std::string& server, const std::string& settings) : window_(1440, 900, true), app(server, readModel(), F1_SOUNDS, settings), input_(app, hud) {
     SDL_GL_SetSwapInterval(0);
   }
 
@@ -304,14 +304,14 @@ void checkSound(Desk& desk) {
   desk.click("sound");
   check("speaker turns sound on", desk.app.audio().isEnabled(), desk.app.soundLabel);
   std::map<std::string, double> heard;
-  for (int i = 0; i < 5; i++) {
+  for (int i = 0; i <= int(CameraMode::Detail); i++) {
     desk.app.setCamera(CameraMode(i));
     desk.waitFor([] { return false; }, 0.6);
     heard[desk.app.soundLabel] = desk.app.audio().loudness();
   }
   std::string text;
   for (const auto& [name, level] : heard) text += name + " " + std::to_string(level) + "; ";
-  check("each camera sounds different", heard.size() == 5 && std::all_of(heard.begin(), heard.end(), [](const auto& h) { return h.second > 0.005; }), text);
+  check("each camera sounds different", heard.size() == 6 && std::all_of(heard.begin(), heard.end(), [](const auto& h) { return h.second > 0.005; }), text);
   const ImVec2 at = *desk.hud.find("volume");
   desk.drag({at.x + 30, at.y}, {at.x - 20, at.y}, SDL_BUTTON_LEFT);
   check("volume bar", desk.app.volume > 10 && desk.app.volume < 40, std::to_string(desk.app.volume));
@@ -501,7 +501,7 @@ int main(int count, char** arguments) {
     save("app-rain");
     checkMirrorAndShadow();
     check("no OpenGL errors", desk.state()["glError"] == 0);
-    App again(arguments[1], {}, settings.string());
+    App again(arguments[1], {}, F1_SOUNDS, settings.string());
     check("volume is remembered", again.volume == desk.app.volume, std::to_string(again.volume));
   } catch (const std::exception& error) {
     check("the app runs", false, error.what());

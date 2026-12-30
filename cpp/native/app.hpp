@@ -20,7 +20,7 @@ struct RacePicker {
 /** The replay behind the window: loads races, runs the clock, moves the scene and the sound. */
 class App {
  public:
-  App(const std::string& serverUrl, std::span<const uint8_t> carModel, std::string settingsPath);
+  App(const std::string& serverUrl, std::span<const uint8_t> carModel, std::string soundFolder, std::string settingsPath);
   ~App();
   App(const App&) = delete;
   App& operator=(const App&) = delete;

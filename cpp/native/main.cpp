@@ -16,10 +16,11 @@ constexpr const char* kUsage =
     "F1 3D Race Replay\n\n"
     "  --server URL       where the replay server is (default http://127.0.0.1:8765)\n"
     "  --model FILE       the car model\n"
+    "  --sounds FOLDER    the sound recordings\n"
     "  --screenshot FILE  save a PNG after a few seconds, then close\n";
 
 struct Options {
-  std::string server = "http://127.0.0.1:8765", model = F1_CAR_MODEL, screenshot;
+  std::string server = "http://127.0.0.1:8765", model = F1_CAR_MODEL, sounds = F1_SOUNDS, screenshot;
   bool isHelp = false;
 };
 
@@ -31,7 +32,7 @@ Options parseOptions(int count, char** arguments) {
       options.isHelp = true;
       continue;
     }
-    std::string* value = name == "--server" ? &options.server : name == "--model" ? &options.model : name == "--screenshot" ? &options.screenshot : nullptr;
+    std::string* value = name == "--server" ? &options.server : name == "--model" ? &options.model : name == "--sounds" ? &options.sounds : name == "--screenshot" ? &options.screenshot : nullptr;
     if (!value) throw std::invalid_argument("Unknown option " + name);
     if (++i == count) throw std::invalid_argument(name + " needs a value");
     *value = arguments[i];
@@ -58,7 +59,7 @@ std::string settingsPath() {
 void run(const Options& options) {
   constexpr double kScreenshotAfterS = 6;
   Window window(1440, 900, !options.screenshot.empty());
-  App app(options.server, readFile(options.model), settingsPath());
+  App app(options.server, readFile(options.model), options.sounds, settingsPath());
   Hud hud;
   Input input(app, hud);
   Uint64 last = SDL_GetTicksNS();

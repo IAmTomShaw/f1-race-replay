@@ -170,6 +170,20 @@ test("the safety car has its own, deeper engine", () => {
   assert.ok(sc.gain > 0);
 });
 
+test("Car Detail isolates the chosen engine while retaining rain", () => {
+  const view = snapshot({
+    mode: "detail", selected: 1, rain: 0.7,
+    cars: [car(0, v(0, 0, 0)), car(1, v(20, 0, 0))],
+    safetyCar: { pos: v(10, 0, 0), forward: v(0, 0, 1), speedKph: 150 },
+  });
+  const mix = mixSoundscape(view);
+  assert.equal(mix.label, SOUNDSCAPES.detail.label);
+  assert.deepEqual(mix.engines.map((e) => e.id), [1]);
+  assert.ok(mix.ambience.rain > 0 && mix.engines[0].gain > 0);
+  assert.deepEqual(mixSoundscape({ ...view, selected: 0 }).engines.map((e) => e.id), [0]);
+  assert.equal(mixSoundscape({ ...view, selected: 99 }).engines.length, 0);
+});
+
 test("cars that are not running make no sound", () => {
   const mix = mixSoundscape(snapshot({ cars: [car(0, v(0, 0, 0)), car(1, v(5, 0, 0), { present: false })] }));
 

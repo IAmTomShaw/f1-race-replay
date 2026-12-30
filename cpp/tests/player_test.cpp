@@ -1,4 +1,4 @@
-// Checks playback, the timing tower's numbers and the synthesiser. Usage: player_test <fixtures.json>
+// Checks playback, the timing tower's numbers and sound. Usage: player_test <fixtures.json> <sounds>
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -6,7 +6,7 @@
 #include <nlohmann/json.hpp>
 
 #include "replay.hpp"
-#include "synth.hpp"
+#include "sound_player.hpp"
 
 using nlohmann::json;
 using namespace f1;
@@ -107,10 +107,10 @@ SoundMix engineMix(double frequency, double pan = 0) {
   return mix;
 }
 
-std::vector<float> render(Synth& synth, double seconds) {
+std::vector<float> render(SoundPlayer& player, double seconds) {
   std::vector<float> out(size_t(seconds * kRate) * 2);
   constexpr size_t kBlock = 512;
-  for (size_t i = 0; i < out.size(); i += kBlock * 2) synth.render(&out[i], int(std::min(kBlock, (out.size() - i) / 2)));
+  for (size_t i = 0; i < out.size(); i += kBlock * 2) player.render(&out[i], int(std::min(kBlock, (out.size() - i) / 2)));
   return out;
 }
 
@@ -131,40 +131,123 @@ double strength(const std::vector<float>& stereo, double frequency) {
   return std::hypot(re, im) / double(stereo.size());
 }
 
-void checkSynth() {
-  Synth synth(kRate);
-  synth.setMasterGain(0.5);
-  check("silent without a mix", loudness(render(synth, 0.2), 0) < 1e-4);
-  synth.setMix(engineMix(400), 1);
-  render(synth, 1);
-  const std::vector<float> engine = render(synth, 0.5);
-  check("engine plays at its pitch", strength(engine, 400) > 8 * strength(engine, 470), std::to_string(strength(engine, 400)) + " " + std::to_string(strength(engine, 470)));
-  synth.setMix(engineMix(400, -1), 1);
-  render(synth, 1);
-  const std::vector<float> left = render(synth, 0.5);
+template <typename Work>
+std::string problemWith(Work work) {
+  try {
+    work();
+  } catch (const std::exception& error) {
+    return error.what();
+  }
+  return "";
+}
+
+void checkSoundBank(const std::string& folder) {
+  const SoundBank bank = loadSoundBank(folder);
+  const auto isUsable = [](const Recording& r) { return r.samples.size() > r.rate * 0.8 && std::all_of(r.samples.begin(), r.samples.end(), [](float v) { return std::abs(v) < 0.99; }); };
+  bool areUsable = true;
+  for (const std::vector<EngineLoop>* loops : {&bank.f1, &bank.safetyCar}) {
+    areUsable = areUsable && loops->size() >= 2 && std::is_sorted(loops->begin(), loops->end(), [](const EngineLoop& a, const EngineLoop& b) { return a.hz < b.hz; });
+    for (const EngineLoop& loop : *loops) areUsable = areUsable && isUsable(loop.recording);
+  }
+  for (const Recording* r : {&bank.wind, &bank.rain, &bank.crowd, &bank.cheer, &bank.rotor}) areUsable = areUsable && isUsable(*r);
+  check("recordings load", areUsable);
+  check("missing recordings are reported", problemWith([] { loadSoundBank("/nowhere"); }).find("/nowhere/sounds.json") != std::string::npos);
+  const std::string page = "<!DOCTYPE html><html></html>", cut = std::string("RIFF\0\0\0\0WAVEdata\xff\xff\0\0", 20);
+  check("other files are refused", problemWith([&] { parseWav(page); }) == "not a WAV file" && problemWith([&] { parseWav(cut); }) == "the WAV file is cut short");
+
+  double worstPower = 0, worstStep = 0;
+  std::vector<double> last = loopWeights(bank.f1, 100);
+  for (double hz = 100; hz < 1200; hz++) {
+    const std::vector<double> weights = loopWeights(bank.f1, hz);
+    double power = 0;
+    for (size_t i = 0; i < weights.size(); i++) {
+      power += weights[i] * weights[i];
+      worstStep = std::max(worstStep, std::abs(weights[i] - last[i]));
+    }
+    worstPower = std::max(worstPower, std::abs(power - 1));
+    last = weights;
+  }
+  check("engine loops fade evenly into each other", worstPower < 1e-9 && worstStep < 0.05, std::to_string(worstStep));
+}
+
+/** The strongest frequency within 4% of the one expected. */
+double noteNear(const std::vector<float>& stereo, double expected) {
+  double best = 0, note = 0;
+  for (double hz = expected * 0.96; hz <= expected * 1.04; hz += expected * 0.0025) {
+    const double s = strength(stereo, hz);
+    if (s > best) best = s, note = hz;
+  }
+  return note;
+}
+
+void checkNotes(const std::string& folder) {
+  for (const double hz : {210.0, 300.0, 400.0, 500.0, 600.0, 900.0}) {
+    SoundPlayer player(kRate, loadSoundBank(folder));
+    player.setMasterGain(0.5);
+    player.setMix(engineMix(hz), 1);
+    render(player, 0.5);
+    const std::vector<float> out = render(player, 1);
+    const double note = noteNear(out, hz), beside = std::max(strength(out, hz * 0.86), strength(out, hz * 1.16));
+    check("engine plays " + std::to_string(int(hz)) + " Hz", std::abs(note / hz - 1) < 0.02 && strength(out, note) > 3 * beside, std::to_string(note) + " " + std::to_string(strength(out, note) / beside));
+  }
+}
+
+/** The largest jump between neighbouring samples: a click stands out. */
+double roughest(const std::vector<float>& stereo) {
+  double most = 0;
+  for (size_t i = 2; i < stereo.size(); i += 2) most = std::max(most, double(std::abs(stereo[i] - stereo[i - 2])));
+  return most;
+}
+
+void checkSoundPlayer(const std::string& folder) {
+  SoundPlayer player(kRate, loadSoundBank(folder));
+  player.setMasterGain(0.5);
+  check("silent without a mix", loudness(render(player, 0.2), 0) < 1e-4);
+  player.setMix(engineMix(400), 1);
+  render(player, 0.5);
+  const double steady = roughest(render(player, 4));  // every loop comes round at least once
+  SoundMix other = engineMix(550);
+  other.engines[0].id = 7;
+  player.setMix(other, 1);
+  check("no click when a voice moves to another car", roughest(render(player, 0.3)) < 2 * steady, std::to_string(steady));
+  player.setMix(engineMix(400, -0.9), 1);
+  render(player, 0.6);
+  const std::vector<float> left = render(player, 0.4);
   check("engine on the left", loudness(left, 0) > 3 * loudness(left, 1), std::to_string(loudness(left, 0)) + " " + std::to_string(loudness(left, 1)));
+  for (double SoundMix::*part : {&SoundMix::wind, &SoundMix::rain, &SoundMix::crowd, &SoundMix::cheer, &SoundMix::rotor}) {
+    SoundPlayer around(kRate, loadSoundBank(folder));
+    around.setMasterGain(0.5);
+    SoundMix mix;
+    mix.*part = 1;
+    around.setMix(mix, 1);
+    render(around, 1);
+    const std::vector<float> out = render(around, 0.5);
+    check("background sound is heard on both sides", loudness(out, 0) > 0.002 && loudness(out, 1) > 0.002, std::to_string(loudness(out, 0)));
+  }
   SoundMix loud = engineMix(300);
   loud.engines[0].gain = 50;
-  loud.wind = loud.rain = loud.crowd = loud.rotor = 20;
-  synth.setMasterGain(1);
-  synth.setMix(loud, 1);
-  const std::vector<float> peaks = render(synth, 1);
+  loud.wind = loud.rain = loud.crowd = loud.cheer = loud.rotor = 20;
+  player.setMasterGain(1);
+  player.setMix(loud, 1);
+  const std::vector<float> peaks = render(player, 1);
   check("never clips", std::all_of(peaks.begin(), peaks.end(), [](float v) { return std::isfinite(v) && std::abs(v) <= 1; }));
-  synth.setMasterGain(0);
-  render(synth, 2);
-  check("fades to silence", loudness(render(synth, 0.2), 0) < 1e-3);
+  player.setMasterGain(0);
+  render(player, 2);
+  check("fades to silence", loudness(render(player, 0.2), 0) < 1e-3);
 }
 
 }  // namespace
 
 int main(int count, char** arguments) {
-  if (count < 2) return std::cerr << "usage: player_test <fixtures.json>\n", 2;
+  if (count < 3) return std::cerr << "usage: player_test <fixtures.json> <sounds>\n", 2;
   std::ifstream file(arguments[1]);
   const json fixtures = json::parse(file);
   checkStandings();
   checkPlayback();
   checkScenarios(fixtures["scenarios"]);
-  checkSynth();
+  checkSoundBank(arguments[2]);
+  checkNotes(arguments[2]);
+  checkSoundPlayer(arguments[2]);
   std::cout << failures << " failures\n";
   return failures ? 1 : 0;
 }

@@ -35,6 +35,7 @@ export class SoundControls {
   constructor(audio, elements) {
     this.audio = audio;
     Object.assign(this, elements);
+    this.problem = null; // why sound could not start, until it is tried again
     this.volume = readSavedVolume() ?? DEFAULT_VOLUME_PERCENT;
     this.audio.setVolume(this.volume);
     this.slider.value = String(this.volume);
@@ -54,17 +55,19 @@ export class SoundControls {
   /** Shows which camera soundscape is playing; the app calls this with its HUD refresh. */
   refreshLabel() {
     const { enabled, label } = this.audio;
-    const text = enabled ? `Listening: ${label ?? "starting…"}` : SOUND_OFF_HINT;
+    const text = enabled ? `Listening: ${label ?? "starting…"}` : this.problem ?? SOUND_OFF_HINT;
     if (this.sceneLabel.textContent !== text) this.sceneLabel.textContent = text;
   }
 
   async _setEnabled(on) {
+    this.problem = null;
     try {
-      await this.audio.setEnabled(on);
+      const change = this.audio.setEnabled(on);
+      this._render(); // the recordings may take a moment to arrive
+      await change;
     } catch (err) {
       console.error("Sound unavailable:", err);
-      this.sceneLabel.textContent = `Sound unavailable: ${err.message || err}`;
-      return;
+      this.problem = `Sound unavailable: ${err.message || err}`;
     }
     this._render();
   }

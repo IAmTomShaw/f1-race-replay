@@ -14,7 +14,7 @@ One C++20 code base gives three results:
 | `gfx/` | A small renderer: shaders, materials, shadows, sky lighting |
 | `effects/` | Bloom, reflections, global illumination, clouds, motion blur, color grading |
 | `scene/` | The replay's scene: track, cars, scenery, weather, cameras |
-| `player/` | Playback, timing tower numbers and the sound synthesiser |
+| `player/` | Playback, timing tower numbers and the mixer for the recordings in `src/web/static/sounds` |
 | `native/` | The desktop app: window, panels, mouse and keys, sound output, talking to the server |
 | `web/` | What JavaScript can call |
 
@@ -50,6 +50,8 @@ You need CMake 3.24, a C++20 compiler, SDL 3 and libcurl. CMake downloads the ot
 The app has no Windows version: it relies on the system's own OpenGL functions, which Windows does not offer directly.
 
 To use a server that is already running: `cpp/build/f1-replay-desktop --server http://127.0.0.1:8765`.
+
+Press **M** to enable audio. To use another copy of the recordings, pass `--sounds FOLDER` pointing to a directory containing `sounds.json` and its WAV files.
 
 ## Building the web files
 

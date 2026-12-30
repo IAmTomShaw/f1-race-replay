@@ -239,6 +239,7 @@ val soundMix(const val& in) {
   ambience.set("wind", mix.wind);
   ambience.set("rain", mix.rain);
   ambience.set("crowd", mix.crowd);
+  ambience.set("cheer", mix.cheer);
   ambience.set("rotor", mix.rotor);
   out.set("label", mix.label);
   out.set("cockpit", mix.isCockpit);

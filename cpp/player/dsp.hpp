@@ -1,8 +1,10 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <span>
 
 #include "math.hpp"
+#include "sound_bank.hpp"
 
 namespace f1::dsp {
 
@@ -67,37 +69,27 @@ class Biquad {
   double b0_ = 1, b1_ = 0, b2_ = 0, a1_ = 0, a2_ = 0, z1_ = 0, z2_ = 0;
 };
 
-enum class Wave { Sine, Sawtooth, Square };
-
-/** An oscillator whose corners are rounded, so that high notes do not whistle. */
-class Oscillator {
+/** Plays a recording round and round, at any speed. */
+class LoopReader {
  public:
-  explicit Oscillator(Wave wave) : wave_(wave) {}
+  /** @param recording must outlive this @param startShare where to begin, 0 to 1 */
+  LoopReader(const Recording& recording, double sampleRate, double startShare)
+      : samples_(recording.samples), step_(recording.rate / sampleRate), at_(startShare * double(samples_.size())) {}
 
-  /** @param step frequency / sample rate */
-  double next(double step) {
-    const double p = phase_;
-    phase_ += step;
-    phase_ -= std::floor(phase_);
-    if (wave_ == Wave::Sine) return std::sin(2 * kPi * p);
-    if (wave_ == Wave::Square) return kHeadroom * ((p < 0.5 ? 1 : -1) + corner(p, step) - corner(p < 0.5 ? p + 0.5 : p - 0.5, step));
-    const double q = p < 0.5 ? p + 0.5 : p - 0.5;  // starts at zero, like Web Audio's
-    return kHeadroom * (2 * q - 1 - corner(q, step));
+  /** @param speed 1 plays it as recorded */
+  double next(double speed = 1) {
+    const size_t size = samples_.size(), i = size_t(at_) % size;
+    const double t = at_ - std::floor(at_);
+    const double a = samples_[(i + size - 1) % size], b = samples_[i], c = samples_[(i + 1) % size], d = samples_[(i + 2) % size];
+    at_ += step_ * speed;
+    if (at_ >= double(size)) at_ = std::fmod(at_, double(size));
+    // A smooth curve through the four samples around the position
+    return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
   }
 
  private:
-  // Browsers scale these waves so that their overshoot at the corners stays within 1
-  static constexpr double kHeadroom = 0.848;
-
-  static double corner(double p, double step) {
-    if (step <= 0) return 0;
-    if (p < step) return p /= step, p + p - p * p - 1;
-    if (p > 1 - step) return p = (p - 1) / step, p * p + p + p + 1;
-    return 0;
-  }
-
-  Wave wave_;
-  double phase_ = 0;
+  std::span<const float> samples_;
+  double step_, at_;
 };
 
 }  // namespace f1::dsp

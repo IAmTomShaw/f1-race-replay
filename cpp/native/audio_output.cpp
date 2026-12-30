@@ -14,7 +14,7 @@ namespace {
 constexpr int kSampleRate = 48000;
 constexpr int kBytesPerFrame = 2 * sizeof(float);
 
-/** Keeps the callback out while the synthesiser changes. */
+/** Keeps the callback out while the player changes. */
 class StreamLock {
  public:
   explicit StreamLock(SDL_AudioStream* stream) : stream_(stream) { SDL_LockAudioStream(stream_); }
@@ -33,7 +33,7 @@ void SDLCALL AudioOutput::fill(void* self, SDL_AudioStream* stream, int needed, 
   const int frames = (needed + kBytesPerFrame - 1) / kBytesPerFrame;
   if (frames <= 0) return;
   output.block_.resize(size_t(frames) * 2);
-  output.synth_->render(output.block_.data(), frames);
+  output.player_->render(output.block_.data(), frames);
   double sum = 0;
   for (const float v : output.block_) sum += v * v;
   output.loudness_ = std::sqrt(sum / double(output.block_.size()));
@@ -43,7 +43,7 @@ void SDLCALL AudioOutput::fill(void* self, SDL_AudioStream* stream, int needed, 
 void AudioOutput::open() {
   if (stream_) return;
   if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) throw std::runtime_error(SDL_GetError());
-  synth_ = std::make_unique<Synth>(kSampleRate);
+  player_ = std::make_unique<SoundPlayer>(kSampleRate, loadSoundBank(soundFolder_));
   const SDL_AudioSpec spec{SDL_AUDIO_F32, 2, kSampleRate};
   stream_.reset(SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, fill, this));
   if (!stream_) throw std::runtime_error(SDL_GetError());
@@ -53,7 +53,7 @@ void AudioOutput::applyGain() {
   if (!stream_) return;
   {
     const StreamLock lock(stream_.get());
-    synth_->setMasterGain(isEnabled_ ? volumeGain(volume_) : 0);
+    player_->setMasterGain(isEnabled_ ? volumeGain(volume_) : 0);
   }
   if (isHidden_) SDL_PauseAudioStreamDevice(stream_.get());
   else SDL_ResumeAudioStreamDevice(stream_.get());
@@ -79,7 +79,7 @@ void AudioOutput::setHidden(bool isHidden) {
 void AudioOutput::setMix(const SoundMix& mix, double engineLevel) {
   if (!stream_) return;
   const StreamLock lock(stream_.get());
-  synth_->setMix(mix, engineLevel);
+  player_->setMix(mix, engineLevel);
 }
 
 }  // namespace f1::native
