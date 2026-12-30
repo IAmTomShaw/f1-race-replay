@@ -6,6 +6,9 @@ import { WeatherFX } from "./weather3d.js?v=2";
 import { VenueScenery } from "./venue-scenery.js?v=4";
 import { fitDetailToStrip, repeatingDetailMaps } from "./surface-materials.js";
 import { KERB_WIDTH_M } from "./circuit-edge-layout.js";
+import { ReplayCinematic } from "./replay-cinematic.js";
+import { ReplayParticles } from "./replay-particles.js";
+
 
 const DRY_ROAD_ROUGHNESS = 0.96; // scales the roughness map, which averages about 0.8
 const ROAD_NORMAL_SCALE = 0.8;
@@ -324,7 +327,7 @@ export class F1Scene3D {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.container.appendChild(this.renderer.domElement);
 
     this.labelRenderer = new CSS2DRenderer();
@@ -351,6 +354,11 @@ export class F1Scene3D {
     this.scene.add(this.trackGroup, this.drsGroup, this.cornerGroup, this.carsGroup);
 
     this.weatherFx = new WeatherFX(this.scene, { sunLight: this.sunLight, hemiLight: this.hemiLight });
+    this.cinematic = new ReplayCinematic(this.renderer);
+    this.cinematic.resize();
+    this.particles = new ReplayParticles(this.scene);
+    this.showCinematic = true;
+    this.renderer.domElement.addEventListener("webglcontextrestored", () => this.resetCinematicMotion());
     this.trackside = new Trackside(this.scene);
     this.scenery = new VenueScenery(this.scene);
     this.roadMat = null;
@@ -461,6 +469,8 @@ export class F1Scene3D {
   loadSessionScene(meta) {
     this.rawTrack = meta.track;
     this._rebuildCars(meta.drivers);
+    this.cinematic.setCars([this.scMesh, ...this.carEntries.map((entry) => entry.group)]);
+    this.resetCinematicMotion();
     this.trackside.rebuild(this.rawTrack, this.elevScale);
     this.trailHistory = [];
 
@@ -795,6 +805,7 @@ export class F1Scene3D {
   }
 
   selectDriver(idx) {
+    if (idx !== this.selectedDriverIdx) this.cinematic.resetMotion();
     this.selectedDriverIdx = idx;
     this.trailHistory = [];
     this.carEntries.forEach((entry, i) => {
@@ -808,6 +819,7 @@ export class F1Scene3D {
   }
 
   setElevationScale(val) {
+    this.resetCinematicMotion();
     this.elevScale = val;
     this.scenery.setElevationScale(val);
     this._rebuildTrackGeometry();
@@ -823,11 +835,23 @@ export class F1Scene3D {
     this.weatherFx.setEnabled(show);
   }
 
+  setShowCinematic(show) {
+    this.showCinematic = show;
+    this.particles.points.visible = show;
+    this.resetCinematicMotion();
+  }
+
+  resetCinematicMotion() {
+    this.cinematic.resetMotion();
+    this.particles.reset();
+  }
+
   setShowCrowds(show) {
     this.trackside.setVisible(show);
   }
 
   setCarScale(val) {
+    this.resetCinematicMotion();
     this.carScale = val;
     for (const entry of this.carEntries) {
       entry.group.scale.setScalar(val);
@@ -836,6 +860,7 @@ export class F1Scene3D {
   }
 
   setCameraMode(mode) {
+    if (mode !== this.cameraMode) this.cinematic.resetMotion();
     this.cameraMode = mode;
     this.controls.enabled = mode === "orbit" || mode === "top";
     if (mode === "top") {
@@ -868,7 +893,7 @@ export class F1Scene3D {
     this.trailLine.visible = show;
   }
 
-  updateFrame(floats, frameFloatIndex, numFrames, slotsPerFrame, floatsPerSlot, dtWall) {
+  updateFrame(floats, frameFloatIndex, numFrames, slotsPerFrame, floatsPerSlot, dtWall, advancing) {
     if (!floats || numFrames === 0) return;
 
     const f0 = Math.max(0, Math.min(numFrames - 1, Math.floor(frameFloatIndex)));
@@ -980,6 +1005,8 @@ export class F1Scene3D {
       // Unpack telemetry visual states (tyre color, DRS flap, brake light, wheel spin)
       const speedKph = floats[base0 + 3] || 0;
       const brakePct = floats[base0 + 5] || 0;
+      entry.speedKph = speedKph;
+      entry.brakePct = brakePct;
       const packedA = Math.round(floats[base0 + 6] || 0);
       const packedB = Math.round(floats[base0 + 7] || 0);
       const pos = Math.floor((packedA % 10000) / 100);
@@ -1040,7 +1067,15 @@ export class F1Scene3D {
     this.trackside.update(dtWall, this.weatherFx.wind, this.camera.position);
     this._applyTrackWetness(this.weatherFx.wetness);
 
-    this.renderer.render(this.scene, this.camera);
+    if (this.showCinematic) {
+      const atmosphere = this.weatherFx.current;
+      this.particles.update(advancing ? dtWall : 0, this.cinematic.frame.height, this.camera,
+        this.carEntries, atmosphere);
+      this.cinematic.render(this.scene, this.camera, this.sunLight, atmosphere,
+        this.rawTrack.bounds.min_y * this.elevScale, dtWall);
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
     this.labelRenderer.render(this.scene, this.camera);
   }
 
@@ -1128,6 +1163,7 @@ export class F1Scene3D {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.cinematic.resize();
     this.labelRenderer.setSize(w, h);
   }
 }

@@ -1,4 +1,4 @@
-import { F1Scene3D } from "/static/scene3d.js?v=8";
+import { F1Scene3D } from "/static/scene3d.js?v=9";
 import {
   NullScene3D,
   WEBGL_UNAVAILABLE_MESSAGE,
@@ -157,12 +157,14 @@ class PitWall3DApp {
     this._bindToggle("toggle-trail", (on) => this.scene3d.setShowTrail(on));
     this._bindToggle("toggle-crowds", (on) => this.scene3d.setShowCrowds(on));
     this._bindToggle("toggle-weather", (on) => this.scene3d.setShowWeather(on));
+    this._bindToggle("toggle-cinematic", (on) => this.scene3d.setShowCinematic(on));
 
     // Transport buttons
     this.elBtnPlay.addEventListener("click", () => this.togglePlay());
     document.getElementById("btn-restart").addEventListener("click", () => {
       this.frameIndex = 0;
       this.sparkHistory = [];
+      this.scene3d.resetCinematicMotion();
     });
     document.getElementById("btn-back").addEventListener("click", () => this.skipSeconds(-5));
     document.getElementById("btn-fwd").addEventListener("click", () => this.skipSeconds(5));
@@ -184,6 +186,7 @@ class PitWall3DApp {
       const maxF = Math.max(0, this.meta.buffer_format.num_frames - 1);
       this.frameIndex = (parseFloat(this.elSlider.value) / 1000) * maxF;
       this.sparkHistory = [];
+      this.scene3d.resetCinematicMotion();
       this._refreshHud(true);
     });
 
@@ -228,6 +231,7 @@ class PitWall3DApp {
     const el = document.getElementById(id);
     el.addEventListener("click", () => {
       const active = el.classList.toggle("active");
+      el.setAttribute("aria-pressed", String(active));
       cb(active);
     });
   }
@@ -250,6 +254,7 @@ class PitWall3DApp {
     const maxF = Math.max(0, this.meta.buffer_format.num_frames - 1);
     this.frameIndex = Math.max(0, Math.min(maxF, this.frameIndex + sec * fps));
     this.sparkHistory = [];
+    this.scene3d.resetCinematicMotion();
   }
 
   setPlaybackSpeed(spd) {
@@ -516,11 +521,13 @@ class PitWall3DApp {
 
     if (this.meta && this.floats) {
       const fmt = this.meta.buffer_format;
-      if (this.isPlaying && !this.isScrubbing) {
+      const advancing = this.isPlaying && !this.isScrubbing;
+      if (advancing) {
         this.frameIndex += dt * fmt.fps * this.playbackSpeed;
         if (this.frameIndex >= fmt.num_frames - 1) {
           this.frameIndex = 0; // Loop smoothly at race finish
           this.sparkHistory = [];
+          this.scene3d.resetCinematicMotion();
         }
       }
 
@@ -530,10 +537,11 @@ class PitWall3DApp {
         fmt.num_frames,
         fmt.slots_per_frame,
         fmt.floats_per_slot,
-        dt
+        dt,
+        advancing
       );
       this.raceAudio.update(() => this._audioSnapshot(), {
-        isPlaying: this.isPlaying && !this.isScrubbing,
+        isPlaying: advancing,
         speed: this.playbackSpeed,
       });
 
