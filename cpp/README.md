@@ -1,0 +1,63 @@
+# The 3D replay in C++
+
+One C++20 code base gives three results:
+
+| Result | What it is |
+| --- | --- |
+| `src/web/static/cpp/f1-replay.*` | The web page's 3D view (WebGL 2) |
+| `src/web/static/cpp/f1-maths.*` | The calculations alone, used for the page's sound and, on request, by the Three.js view |
+| `f1-replay-desktop` | The desktop app for macOS and Linux (OpenGL 4.1) |
+
+| Folder | Contents |
+| --- | --- |
+| `core/` | Calculations: suspension, ground, shadows, weather, sky, surfaces, venues, sound mix |
+| `gfx/` | A small renderer: shaders, materials, shadows, sky lighting |
+| `effects/` | Bloom, reflections, global illumination, clouds, motion blur, color grading |
+| `scene/` | The replay's scene: track, cars, scenery, weather, cameras |
+| `player/` | Playback, timing tower numbers and the sound synthesiser |
+| `native/` | The desktop app: window, panels, mouse and keys, sound output, talking to the server |
+| `web/` | What JavaScript can call |
+
+The Python server still downloads and prepares the race data. Both the page and the desktop app read it from there.
+
+## Choosing a version in the browser
+
+| Address | Drawing | Calculations |
+| --- | --- | --- |
+| `/` | C++ | C++ |
+| `/?renderer=three` | Three.js | JavaScript |
+| `/?renderer=three&maths=cpp` | Three.js | C++ |
+
+## Building the desktop app
+
+You need CMake 3.24, a C++20 compiler, SDL 3 and libcurl. CMake downloads the other libraries and checks them.
+
+    cmake -S cpp -B cpp/build
+    cmake --build cpp/build --parallel
+    python main.py --desktop
+
+The app has no Windows version: it relies on the system's own OpenGL functions, which Windows does not offer directly.
+
+To use a server that is already running: `cpp/build/f1-replay-desktop --server http://127.0.0.1:8765`.
+
+## Building the web files
+
+The compiled files are kept in git, so do this only after changing the C++. You need [Emscripten](https://emscripten.org) (built with 7.0.5).
+
+    emcmake cmake -S cpp -B cpp/build-web
+    cmake --build cpp/build-web --parallel
+
+## Tests
+
+    ctest --test-dir cpp/build --output-on-failure
+
+This compares the C++ calculations with the JavaScript ones and checks playback and sound. Node.js is needed. The JavaScript unit tests can run against the C++ too:
+
+    node --import ./tests/js/cpp-maths-hooks.mjs --test tests/js/*.test.mjs
+
+`app_test` uses every control of the desktop app with real mouse and key events in a hidden window. It needs a running server:
+
+    cpp/build/app_test http://127.0.0.1:8765                 # every control
+    cpp/build/app_test http://127.0.0.1:8765 "" 2024 8       # a real race
+
+For the browser, see [tests/browser](../tests/browser/README.md).
