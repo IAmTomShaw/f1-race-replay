@@ -3,6 +3,7 @@ import { groundUv, surfaceMaps } from "./surface-materials.js";
 import { addCircuitBarriers } from "./circuit-barriers3d.js?v=2";
 import { circuitDetails } from "./circuit-details.js";
 import { KERB_WIDTH_M } from "./circuit-edge-layout.js";
+import { TerrainDeformationField } from "./terrain-deformation-model.js";
 import { addTrackObjects } from "./track-objects.js";
 import { getVenueProfile } from "./venue-profiles.js";
 import { LANDMARK_RADIUS, buildLandmark } from "./venue-landmarks.js";
@@ -163,7 +164,150 @@ function buildTerrain(track, venue, water, span) {
   return { mesh, heightAt };
 }
 
-function addInstances(group, geometry, material, parts) {
+function buildDeformableCircuitGround(track, venue, water, outerTerrain, details) {
+  const b = track.bounds;
+  const pad = 75;
+  const xMin = b.min_x - pad;
+  const xMax = b.max_x + pad;
+  const zMin = b.min_z - pad;
+  const zMax = b.max_z + pad;
+  const width = Math.max(120, xMax - xMin);
+  const depth = Math.max(120, zMax - zMin);
+  const cx = (xMin + xMax) / 2;
+  const cz = (zMin + zMax) / 2;
+
+  // Fine ~5.5m grid tightly fitted around the circuit & runoff for crisp wheel ruts & berms
+  const cols = THREE.MathUtils.clamp(Math.round(width / 5.5), 64, 196);
+  const rows = THREE.MathUtils.clamp(Math.round(depth / 5.5), 64, 196);
+  const geometry = new THREE.PlaneGeometry(width, depth, cols, rows);
+  geometry.rotateX(-Math.PI / 2);
+  geometry.translate(cx, 0, cz);
+
+  const positions = geometry.attributes.position;
+  geometry.setAttribute("uv", new THREE.BufferAttribute(groundUv("ground", positions.array), 2));
+  const baseY = new Float32Array(positions.count);
+  const baseColors = new Float32Array(positions.count * 3);
+  const colors = new Float32Array(positions.count * 3);
+
+  const baseColor = new THREE.Color(venue.ground);
+  const gravelColor = new THREE.Color(0xb89c74);
+  const hillColor = new THREE.Color(0x71845b);
+  const color = new THREE.Color();
+
+  const isSandyVenue = venue.id === "bahrain" || venue.id === "lusail" || venue.id === "zandvoort" || venue.id === "yas_marina";
+  const hasGravelRunoff = details.runoff === "gravel";
+  const halfW = (track.width_m || 14) * 0.5;
+  const edgeW = halfW + KERB_WIDTH_M;
+
+  const field = new TerrainDeformationField({
+    xMin,
+    xMax,
+    zMin,
+    zMax,
+    cols,
+    rows,
+    maxDepthM: isSandyVenue || hasGravelRunoff ? 0.95 : 0.72,
+    maxBermM: 0.52,
+    defaultSoftness: 0.65,
+  });
+
+  const stride = cols + 1;
+  const cellDiag = Math.hypot(width / cols, depth / rows);
+  const safetyRadius = halfW + cellDiag + 1.5;
+
+  for (let row = 0; row <= rows; row++) {
+    for (let col = 0; col <= cols; col++) {
+      const i = row * stride + col;
+      const x = positions.getX(i);
+      const z = positions.getZ(i);
+      const { distance, elevation, roadFloor } = sampleTrack(track, x, z, safetyRadius);
+      const outerY = outerTerrain.heightAt(x, z);
+
+      // Feather outer patch edges slightly below the coarse terrain so there is zero seam
+      const edgeU = Math.min(col / 6, (cols - col) / 6, row / 6, (rows - row) / 6);
+      const edgeBlend = THREE.MathUtils.clamp(edgeU, 0, 1);
+
+      // Close to the track edge, grade shoulder near kerb level while keeping asphalt clear
+      const shoulderT = 1 - THREE.MathUtils.smoothstep(distance, edgeW, edgeW + 26);
+      const shoulderTarget = Math.min(roadFloor - 0.14, elevation - 0.16);
+      let y = THREE.MathUtils.lerp(outerY + 0.04, shoulderTarget, shoulderT * 0.82);
+      if (distance < halfW + 0.4) {
+        y = Math.min(y, roadFloor - 0.24);
+      }
+      y = THREE.MathUtils.lerp(outerY - 0.18, y, edgeBlend);
+
+      const underwater = Boolean(water && outerY < SEA_LEVEL + 0.35);
+      if (underwater) {
+        y = outerY - 0.25;
+      }
+
+      baseY[i] = y;
+      positions.setY(i, y);
+
+      // Assign physically motivated deformability by surface zone
+      let softness = 0.0;
+      if (!underwater && edgeBlend > 0.15) {
+        if (distance < halfW - 0.8) {
+          softness = 0.08;
+        } else if (distance <= edgeW + 14) {
+          softness = isSandyVenue || hasGravelRunoff ? 0.96 : 0.78;
+        } else {
+          softness = isSandyVenue ? 0.92 : 0.66;
+        }
+        softness *= edgeBlend;
+      }
+      field.softness[i] = softness;
+
+      // Match outer terrain color smoothly, warming gravel shoulders slightly
+      const undulation = Math.sin(x / 172 + z / 155) * Math.cos(z / 248 - x / 340);
+      const shade = 0.96 + undulation * 0.1 + randomAt(x, z) * 0.13;
+      color.copy(baseColor);
+      if (hasGravelRunoff && distance > edgeW && distance < edgeW + 16) {
+        color.lerp(gravelColor, 0.48 * (1 - THREE.MathUtils.smoothstep(distance, edgeW + 2, edgeW + 16)));
+      }
+      if (water?.kind === "harbour") {
+        const inland = -water.distanceAt(x, z);
+        const hillside = THREE.MathUtils.smoothstep(inland, 180, 540);
+        color.lerp(hillColor, hillside * (0.75 + undulation * 0.25));
+      }
+      const floodlightFalloff = venue.floodlights && venue.night ? 0.28 + 0.72 * Math.exp(-distance / 120) : 1;
+      color.multiplyScalar(shade * floodlightFalloff);
+      baseColors[i * 3] = color.r;
+      baseColors[i * 3 + 1] = color.g;
+      baseColors[i * 3 + 2] = color.b;
+      colors[i * 3] = color.r;
+      colors[i * 3 + 1] = color.g;
+      colors[i * 3 + 2] = color.b;
+    }
+  }
+
+  geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
+
+  const material = new THREE.MeshStandardMaterial({
+    ...surfaceMaps("ground"),
+    vertexColors: true,
+    roughness: 0.96,
+    metalness: 0.02,
+    polygonOffset: true,
+    polygonOffsetFactor: -0.5,
+    polygonOffsetUnits: -1,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = "Deformable circuit terrain";
+  mesh.receiveShadow = true;
+  mesh.castShadow = true;
+
+  // Exposed soil/gravel/mud tone revealed as ruts & berms deform the ground
+  const soilColor = baseColor.clone().multiplyScalar(isSandyVenue ? 0.64 : 0.46);
+  soilColor.r = Math.min(1, soilColor.r + 0.05);
+  soilColor.g = Math.max(0, soilColor.g * 0.88);
+  soilColor.b = Math.max(0, soilColor.b * 0.75);
+
+  return { mesh, field, baseY, baseColors, soilColor, cols, rows };
+}
+
+function addInstances(group, geometry, material, parts, shadowOpts = {}) {
   if (!parts.length) {
     geometry.dispose();
     material.dispose();
@@ -180,6 +324,8 @@ function addInstances(group, geometry, material, parts) {
     mesh.setMatrixAt(i, transform.matrix);
     if (tint !== undefined) mesh.setColorAt(i, color.setHex(tint));
   });
+  mesh.castShadow = shadowOpts.cast !== false;
+  mesh.receiveShadow = shadowOpts.receive !== false;
   group.add(mesh);
 }
 
@@ -377,6 +523,9 @@ export class VenueScenery {
   constructor(scene) {
     this.group = new THREE.Group();
     scene.add(this.group);
+    this.deformationEnabled = true;
+    this.deform = null;
+    this._nA = new THREE.Vector3();
   }
 
   rebuild(meta, stands, span, elevationScale) {
@@ -390,6 +539,7 @@ export class VenueScenery {
       });
     }
     this.group.clear();
+    this.deform = null;
     const venue = getVenueProfile(meta);
     venue.night = Boolean(meta.weather_timeline?.[0]?.condition?.is_night);
 
@@ -400,6 +550,11 @@ export class VenueScenery {
     const site = findLandmarkSite(venue.landmark, track, terrain, stands, water);
     const details = circuitDetails(venue.id);
     this.group.add(terrain.mesh);
+
+    this.deform = buildDeformableCircuitGround(track, venue, water, terrain, details);
+    this.deform.mesh.visible = this.deformationEnabled;
+    this.group.add(this.deform.mesh);
+
     if (water) addWater(this.group, water, span);
     if (water?.kind === "harbour") addMarina(this.group, track, terrain, water);
     const halfWidth = (track.width_m || 14) / 2;
@@ -419,6 +574,12 @@ export class VenueScenery {
     if (site) {
       const landmark = buildLandmark(venue.landmark);
       landmark.position.set(site.x, site.y - 0.25, site.z);
+      landmark.traverse((obj) => {
+        if (obj.isMesh) {
+          obj.castShadow = true;
+          obj.receiveShadow = true;
+        }
+      });
       this.group.add(landmark);
     }
 
@@ -429,7 +590,127 @@ export class VenueScenery {
     this.group.scale.y = scale;
   }
 
+  setTerrainDeformationEnabled(enabled) {
+    this.deformationEnabled = Boolean(enabled);
+    if (this.deform) {
+      this.deform.mesh.visible = this.deformationEnabled;
+    }
+  }
+
+  imprintWheel(x, z, opts) {
+    if (!this.deformationEnabled || !this.deform) return false;
+    return this.deform.field.imprintWheel({ x, z, ...opts });
+  }
+
+  sculptTerrain(x, z, opts) {
+    if (!this.deformationEnabled || !this.deform) return false;
+    const changed = this.deform.field.sculptAt({ x, z, ...opts });
+    if (changed) this.syncDeformedTerrain(opts?.wetness ?? 0);
+    return changed;
+  }
+
+  resetTerrainDeformation() {
+    if (!this.deform) return;
+    this.deform.field.reset();
+    this.syncDeformedTerrain(0);
+  }
+
+  getDeformableMesh() {
+    return this.deformationEnabled && this.deform ? this.deform.mesh : null;
+  }
+
+  getDeformationStats() {
+    return {
+      enabled: this.deformationEnabled,
+      imprints: this.deform ? this.deform.field.totalImprints : 0,
+    };
+  }
+
+  terrainDeltaAt(x, z) {
+    if (!this.deformationEnabled || !this.deform) {
+      return { deltaY: 0, disturbance: 0, softness: 0, inBounds: false };
+    }
+    return this.deform.field.sample(x, z);
+  }
+
+  /** Flushes only the modified patch of the deformable terrain heightfield to GPU buffers. */
+  syncDeformedTerrain(wetness = 0) {
+    if (!this.deform) return;
+    const region = this.deform.field.consumeDirtyRegion();
+    if (!region) return;
+
+    const { mesh, field, baseY, baseColors, soilColor, cols, rows } = this.deform;
+    const posAttr = mesh.geometry.attributes.position;
+    const colAttr = mesh.geometry.attributes.color;
+    const normAttr = mesh.geometry.attributes.normal;
+    const stride = cols + 1;
+
+    const wetDarken = 1 - Math.min(1, Math.max(0, wetness)) * 0.28;
+    const soilR = soilColor.r * wetDarken;
+    const soilG = soilColor.g * wetDarken;
+    const soilB = soilColor.b * wetDarken;
+
+    for (let r = region.minRow; r <= region.maxRow; r++) {
+      for (let c = region.minCol; c <= region.maxCol; c++) {
+        const i = r * stride + c;
+        const dy = field.deltas[i];
+        posAttr.setY(i, baseY[i] + dy);
+
+        const dist = field.disturbance[i];
+        const b3 = i * 3;
+        const br = baseColors[b3];
+        const bg = baseColors[b3 + 1];
+        const bb = baseColors[b3 + 2];
+
+        // Depressed ruts darken into exposed earth/gravel; raised berms catch lighter dust
+        const bermLift = dy > 0.01 ? Math.min(0.14, dy * 0.35) : 0;
+        const mixT = Math.min(0.88, dist * 0.85);
+        colAttr.setXYZ(
+          i,
+          Math.min(1, br + (soilR - br) * mixT + bermLift),
+          Math.min(1, bg + (soilG - bg) * mixT + bermLift * 0.92),
+          Math.min(1, bb + (soilB - bb) * mixT + bermLift * 0.8)
+        );
+      }
+    }
+
+    // Recompute local vertex normals across the dirty patch + 1-ring border
+    const nMinR = Math.max(0, region.minRow - 1);
+    const nMaxR = Math.min(rows, region.maxRow + 1);
+    const nMinC = Math.max(0, region.minCol - 1);
+    const nMaxC = Math.min(cols, region.maxCol + 1);
+    const cellX = field.cellX;
+    const cellZ = field.cellZ;
+
+    for (let r = nMinR; r <= nMaxR; r++) {
+      const rUp = Math.max(0, r - 1);
+      const rDn = Math.min(rows, r + 1);
+      const dzSpan = (rDn - rUp) * cellZ || cellZ;
+      for (let c = nMinC; c <= nMaxC; c++) {
+        const cLt = Math.max(0, c - 1);
+        const cRt = Math.min(cols, c + 1);
+        const dxSpan = (cRt - cLt) * cellX || cellX;
+
+        const hL = posAttr.getY(r * stride + cLt);
+        const hR = posAttr.getY(r * stride + cRt);
+        const hU = posAttr.getY(rUp * stride + c);
+        const hD = posAttr.getY(rDn * stride + c);
+
+        const dhdx = (hR - hL) / dxSpan;
+        const dhdz = (hD - hU) / dzSpan;
+        this._nA.set(-dhdx, 1, -dhdz).normalize();
+        normAttr.setXYZ(r * stride + c, this._nA.x, this._nA.y, this._nA.z);
+      }
+    }
+
+    posAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
+    normAttr.needsUpdate = true;
+  }
+
   groundLevel(x, z) {
-    return this.terrain ? this.terrain.heightAt(x, z) * this.group.scale.y - 0.3 : -2.15;
+    const base = this.terrain ? this.terrain.heightAt(x, z) : -2.15;
+    const delta = this.deform && this.deformationEnabled ? this.deform.field.sample(x, z).deltaY : 0;
+    return this.terrain ? (base + delta) * this.group.scale.y - 0.3 : -2.15;
   }
 }

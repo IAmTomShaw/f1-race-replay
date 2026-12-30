@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>F1 3D Race Replay — Pit Wall (Three.js)</title>
-  <link rel="stylesheet" href="/static/styles.css?v=8" />
+  <link rel="stylesheet" href="/static/styles.css?v=9" />
   <script type="importmap">
     {
       "imports": {
@@ -13,8 +13,8 @@
       }
     }
   </script>
-  <link rel="modulepreload" href="/static/app.js?v=13" />
-  <link rel="modulepreload" href="/static/scene3d.js?v=8" />
+  <link rel="modulepreload" href="/static/app.js?v=14" />
+  <link rel="modulepreload" href="/static/scene3d.js?v=9" />
   <link rel="modulepreload" href="/static/vendor/three/three.module.js" />
   <link rel="modulepreload" href="/static/vendor/three/three.core.js" />
   <link rel="modulepreload" href="/static/vendor/three/addons/controls/OrbitControls.js" />
@@ -100,6 +100,12 @@
         <button id="toggle-trail" class="chip-btn active" title="Motion wake trail behind selected car">Trail</button>
         <button id="toggle-crowds" class="chip-btn active" title="Grandstands, fans and flags">Crowds</button>
         <button id="toggle-weather" class="chip-btn active" title="Rain, clouds and weather lighting in 3D">Weather</button>
+        <button id="toggle-cinematic" class="chip-btn active" aria-pressed="true" title="Tyre particles, volumetric lighting, motion blur and color grading">Cinematic</button>
+        <button id="toggle-hdri" class="chip-btn active" aria-pressed="true" title="Physically-based procedural HDRI sky &amp; IBL reflections">HDRI Sky</button>
+        <button id="toggle-shadows" class="chip-btn active" aria-pressed="true" title="Focus-tracked soft PCF shadows &amp; car contact AO">Soft Shadows</button>
+        <button id="toggle-terrain" class="chip-btn active" aria-pressed="true" title="Real-time wheel ruts &amp; berms (Shift+Drag in Orbit to sculpt, Shift+Alt+Drag to raise)">Terrain Deform</button>
+        <button id="toggle-suspension" class="chip-btn active" aria-pressed="true" title="4-wheel F1 spring-damper, ARB, downforce &amp; wishbone physics">Suspension</button>
+        <button id="reset-terrain-btn" class="chip-btn chip-action" title="Restore deformed trackside terrain &amp; gravel">Reset Terrain</button>
       </div>
 
       <p class="sound-scene" id="sound-scene" aria-live="polite">Sound is off: click the speaker in the playback bar, or press M</p>
@@ -177,6 +183,16 @@
           <em id="val-brk">0%</em>
         </div>
       </div>
+    </div>
+
+    <div class="susp-strip" id="susp-strip" title="Live 4-wheel suspension compression &amp; chassis attitude">
+      <div class="susp-corners">
+        <span class="susp-cell"><em>FL</em><span class="susp-bar"><i id="susp-fl"></i></span></span>
+        <span class="susp-cell"><em>FR</em><span class="susp-bar"><i id="susp-fr"></i></span></span>
+        <span class="susp-cell"><em>RL</em><span class="susp-bar"><i id="susp-rl"></i></span></span>
+        <span class="susp-cell"><em>RR</em><span class="susp-bar"><i id="susp-rr"></i></span></span>
+      </div>
+      <div class="susp-meta" id="susp-meta">RH 0mm · P 0.0° · R 0.0°</div>
     </div>
 
     <canvas id="telemetry-spark" width="320" height="72"></canvas>
@@ -258,6 +274,6 @@
     </div>
   </div>
 
-  <script type="module" src="/static/app.js?v=13"></script>
+  <script type="module" src="/static/app.js?v=14"></script>
 </body>
 </html>

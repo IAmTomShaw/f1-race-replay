@@ -299,6 +299,71 @@ html, body {
   padding: 4px 3px;
 }
 
+.toggle-row .chip-action {
+  color: #ffd54f;
+  border-color: rgba(255, 179, 0, 0.32);
+}
+
+.toggle-row .chip-action:hover {
+  background: rgba(255, 179, 0, 0.16);
+}
+
+.susp-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 6px;
+  padding: 5px 7px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.susp-corners {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.susp-cell {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.susp-cell em {
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.susp-bar {
+  flex: 1;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.10);
+  overflow: hidden;
+  display: block;
+}
+
+.susp-bar i {
+  display: block;
+  height: 100%;
+  width: 50%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #00e5ff, #ff9800);
+  transition: width 0.07s linear;
+}
+
+.susp-meta {
+  font-size: 9.5px;
+  color: var(--text-muted);
+  display: flex;
+  justify-content: space-between;
+  letter-spacing: 0.02em;
+}
+
 .weather-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

@@ -141,6 +141,7 @@ export class WeatherFX {
     this._skyColor = new THREE.Color();
     this._hazeColor = new THREE.Color(0xdce8f1);
     this.sky = makeSky();
+    this.useHdriSky = false;
 
     this.rainOffset = new THREE.Vector3();
     this.rain = this._buildRain();
@@ -164,6 +165,12 @@ export class WeatherFX {
 
   setEnabled(enabled) {
     this.enabled = enabled;
+  }
+
+  /** Hides the legacy gradient sky dome when HdriSky is rendering the physical sky. */
+  setUseHdriSky(useHdri) {
+    this.useHdriSky = Boolean(useHdri);
+    this.sky.visible = !this.useHdriSky;
   }
 
   /** Spreads the cloud layer over a circuit centred at (cx, cz) and `span` metres across. */

@@ -27,6 +27,7 @@ function meshFromFaces(group, name, faces, material, uv) {
   geometry.computeVertexNormals();
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = name;
+  mesh.castShadow = name === "Concrete walls" || name === "Steel guardrails";
   mesh.receiveShadow = true;
   group.add(mesh);
 }

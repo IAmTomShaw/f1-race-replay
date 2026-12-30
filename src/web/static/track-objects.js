@@ -21,6 +21,8 @@ const FOOTPRINTS = {
 function box(group, w, h, d, tint, x, y, z, material) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material ?? new THREE.MeshStandardMaterial({ color: tint, roughness: 0.82 }));
   mesh.position.set(x, y, z);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
   group.add(mesh);
   return mesh;
 }

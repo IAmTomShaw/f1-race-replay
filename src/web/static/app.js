@@ -1,10 +1,10 @@
-import { F1Scene3D } from "/static/scene3d.js?v=8";
+import { F1Scene3D } from "/static/scene3d.js?v=9";
 import {
   NullScene3D,
   WEBGL_UNAVAILABLE_MESSAGE,
   showViewportNotice,
   watchContextLoss,
-} from "/static/viewport-fallback.js?v=4";
+} from "/static/viewport-fallback.js?v=5";
 import { WeatherHud } from "/static/weather-hud.js";
 import { conditionAt } from "/static/weather-model.js";
 import { carTelemetryAt, firstFrameAtLap } from "/static/frame-telemetry.js?v=2";
@@ -98,6 +98,13 @@ class PitWall3DApp {
     this.elBarBrk = document.getElementById("bar-brk");
     this.elValThr = document.getElementById("val-thr");
     this.elValBrk = document.getElementById("val-brk");
+    this.elSuspBars = [
+      document.getElementById("susp-fl"),
+      document.getElementById("susp-fr"),
+      document.getElementById("susp-rl"),
+      document.getElementById("susp-rr"),
+    ];
+    this.elSuspMeta = document.getElementById("susp-meta");
     this.sparkCanvas = document.getElementById("telemetry-spark");
     this.sparkCtx = this.sparkCanvas.getContext("2d");
 
@@ -157,12 +164,22 @@ class PitWall3DApp {
     this._bindToggle("toggle-trail", (on) => this.scene3d.setShowTrail(on));
     this._bindToggle("toggle-crowds", (on) => this.scene3d.setShowCrowds(on));
     this._bindToggle("toggle-weather", (on) => this.scene3d.setShowWeather(on));
+    this._bindToggle("toggle-cinematic", (on) => this.scene3d.setShowCinematic(on));
+    this._bindToggle("toggle-hdri", (on) => this.scene3d.setShowHdriSky(on));
+    this._bindToggle("toggle-shadows", (on) => this.scene3d.setShowSoftShadows(on));
+    this._bindToggle("toggle-terrain", (on) => this.scene3d.setShowTerrainDeformation(on));
+    this._bindToggle("toggle-suspension", (on) => this.scene3d.setShowSuspension(on));
+    const resetTerrainBtn = document.getElementById("reset-terrain-btn");
+    if (resetTerrainBtn) {
+      resetTerrainBtn.addEventListener("click", () => this.scene3d.resetTerrainDeformation());
+    }
 
     // Transport buttons
     this.elBtnPlay.addEventListener("click", () => this.togglePlay());
     document.getElementById("btn-restart").addEventListener("click", () => {
       this.frameIndex = 0;
       this.sparkHistory = [];
+      this.scene3d.resetCinematicMotion();
     });
     document.getElementById("btn-back").addEventListener("click", () => this.skipSeconds(-5));
     document.getElementById("btn-fwd").addEventListener("click", () => this.skipSeconds(5));
@@ -184,6 +201,7 @@ class PitWall3DApp {
       const maxF = Math.max(0, this.meta.buffer_format.num_frames - 1);
       this.frameIndex = (parseFloat(this.elSlider.value) / 1000) * maxF;
       this.sparkHistory = [];
+      this.scene3d.resetCinematicMotion();
       this._refreshHud(true);
     });
 
@@ -228,6 +246,7 @@ class PitWall3DApp {
     const el = document.getElementById(id);
     el.addEventListener("click", () => {
       const active = el.classList.toggle("active");
+      el.setAttribute("aria-pressed", String(active));
       cb(active);
     });
   }
@@ -250,6 +269,7 @@ class PitWall3DApp {
     const maxF = Math.max(0, this.meta.buffer_format.num_frames - 1);
     this.frameIndex = Math.max(0, Math.min(maxF, this.frameIndex + sec * fps));
     this.sparkHistory = [];
+    this.scene3d.resetCinematicMotion();
   }
 
   setPlaybackSpeed(spd) {
@@ -516,11 +536,13 @@ class PitWall3DApp {
 
     if (this.meta && this.floats) {
       const fmt = this.meta.buffer_format;
-      if (this.isPlaying && !this.isScrubbing) {
+      const advancing = this.isPlaying && !this.isScrubbing;
+      if (advancing) {
         this.frameIndex += dt * fmt.fps * this.playbackSpeed;
         if (this.frameIndex >= fmt.num_frames - 1) {
           this.frameIndex = 0; // Loop smoothly at race finish
           this.sparkHistory = [];
+          this.scene3d.resetCinematicMotion();
         }
       }
 
@@ -530,10 +552,11 @@ class PitWall3DApp {
         fmt.num_frames,
         fmt.slots_per_frame,
         fmt.floats_per_slot,
-        dt
+        dt,
+        advancing
       );
       this.raceAudio.update(() => this._audioSnapshot(), {
-        isPlaying: this.isPlaying && !this.isScrubbing,
+        isPlaying: advancing,
         speed: this.playbackSpeed,
       });
 
@@ -709,6 +732,23 @@ class PitWall3DApp {
           this.sparkHistory.push({ speed: st.speed, thr: st.throttle, brk: st.brake });
           if (this.sparkHistory.length > 90) this.sparkHistory.shift();
           this._drawSparkline();
+        }
+
+        const susp = this.scene3d.selectedSuspensionState?.();
+        if (susp && this.elSuspMeta) {
+          for (let ci = 0; ci < 4; ci++) {
+            const bar = this.elSuspBars[ci];
+            if (!bar) continue;
+            const compMm = susp.compressionMm[ci] || 0;
+            const pct = Math.max(4, Math.min(100, 50 + (compMm / 85) * 50));
+            bar.style.width = `${Math.round(pct)}%`;
+          }
+          const rh = Math.round(susp.rideHeightMm);
+          const pitch = susp.pitchDeg.toFixed(1);
+          const roll = susp.rollDeg.toFixed(1);
+          this.elSuspMeta.textContent = susp.enabled
+            ? `RH ${rh >= 0 ? "+" : ""}${rh}mm · P ${pitch}° · R ${roll}° · Ruts ${susp.terrainImprints}`
+            : `Suspension off · Ruts ${susp.terrainImprints}`;
         }
       }
     });

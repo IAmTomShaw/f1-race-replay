@@ -147,6 +147,8 @@ Each venue has trackside structures, marshal shelters, and walls or guardrails w
 
 Choose **Demo Track** for the instant showcase.
 
+**Cinematic** is on by default in the 3D display controls. It adds tyre spray in wet conditions, dust during hard braking on dry tracks, sunlit haze, motion blur, and color grading that adapts to the weather and time of day.
+
 **DEFAULT GUI MENU:** To use the new GUI menu system, you can simply run:
 ```bash
 python main.py

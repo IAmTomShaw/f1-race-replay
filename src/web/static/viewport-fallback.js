@@ -31,6 +31,16 @@ export class NullScene3D {
   setShowTrail() {}
   setShowCrowds() {}
   setShowWeather() {}
+  setShowCinematic() {}
+  setShowHdriSky() {}
+  setShowSoftShadows() {}
+  setShowTerrainDeformation() {}
+  resetTerrainDeformation() {}
+  setShowSuspension() {}
+  selectedSuspensionState() {
+    return null;
+  }
+  resetCinematicMotion() {}
   setWeather() {}
 
   // No 3D positions: the sound falls back to the selected car's engine alone
