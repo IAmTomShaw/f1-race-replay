@@ -3,22 +3,33 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>F1 3D Race Replay — Pit Wall (Three.js)</title>
+  <title>F1 3D Race Replay — Pit Wall</title>
   <link rel="stylesheet" href="/static/styles.css?v=10" />
-  <script type="importmap">
+  <script>
     {
-      "imports": {
+      // The page draws and calculates in C++. "?renderer=three" brings back the Three.js version,
+      // and "?renderer=three&maths=cpp" gives that version the C++ calculations.
+      const query = new URLSearchParams(location.search);
+      const isThree = query.get("renderer") === "three";
+      const isCppMaths = !isThree || query.get("maths") === "cpp";
+      const inCpp = isCppMaths
+        ? ["suspension-physics", "terrain-deformation-model", "soft-shadows-model", "surface-recipes", "cloud-noise", "race-audio-model"]
+        : [];
+      const imports = {
         "three": "/static/vendor/three/three.module.js",
-        "three/addons/": "/static/vendor/three/addons/"
+        "three/addons/": "/static/vendor/three/addons/",
+        ...Object.fromEntries(inCpp.map((name) => [`/static/${name}.js`, `/static/cpp-maths/${name}.js`])),
+      };
+      const add = (tag, properties) => document.head.append(Object.assign(document.createElement(tag), properties));
+      add("script", { type: "importmap", textContent: JSON.stringify({ imports }) });
+      if (!isThree) {
+        add("link", { rel: "modulepreload", href: "/static/cpp-scene3d.js" });
+        add("link", { rel: "modulepreload", href: "/static/cpp/f1-replay.js" });
+        add("link", { rel: "preload", href: "/static/cpp/f1-replay.wasm", as: "fetch", type: "application/wasm", crossOrigin: "anonymous" });
       }
     }
   </script>
-  <link rel="modulepreload" href="/static/app.js?v=15" />
-  <link rel="modulepreload" href="/static/scene3d.js?v=10" />
-  <link rel="modulepreload" href="/static/vendor/three/three.module.js" />
-  <link rel="modulepreload" href="/static/vendor/three/three.core.js" />
-  <link rel="modulepreload" href="/static/vendor/three/addons/controls/OrbitControls.js" />
-  <link rel="modulepreload" href="/static/vendor/three/addons/renderers/CSS2DRenderer.js" />
+  <link rel="modulepreload" href="/static/app.js?v=16" />
 </head>
 <body>
   <!-- 3D WebGL + CSS2D Viewport -->
@@ -278,6 +289,6 @@
     </div>
   </div>
 
-  <script type="module" src="/static/app.js?v=15"></script>
+  <script type="module" src="/static/app.js?v=16"></script>
 </body>
 </html>

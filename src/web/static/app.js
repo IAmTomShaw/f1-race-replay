@@ -1,4 +1,3 @@
-import { F1Scene3D } from "/static/scene3d.js?v=10";
 import {
   NullScene3D,
   WEBGL_UNAVAILABLE_MESSAGE,
@@ -11,6 +10,16 @@ import { carTelemetryAt, firstFrameAtLap } from "/static/frame-telemetry.js?v=2"
 import { scenarioForSession } from "/static/race-scenarios.js";
 import { RaceAudio } from "/static/race-audio.js";
 import { SoundControls } from "/static/sound-controls.js";
+
+// "?renderer=three" shows the older Three.js scene instead of the C++ one
+async function createScene3D(container, onSelectDriver) {
+  if (new URLSearchParams(window.location.search).get("renderer") === "three") {
+    const { F1Scene3D } = await import("/static/scene3d.js?v=10");
+    return new F1Scene3D(container, onSelectDriver);
+  }
+  const { CppScene3D } = await import("/static/cpp-scene3d.js");
+  return CppScene3D.create(container, onSelectDriver);
+}
 
 const TYRE_LETTERS = { 0: "S", 1: "M", 2: "H", 3: "I", 4: "W" };
 
@@ -35,18 +44,21 @@ class PitWall3DApp {
     this.lastUiUpdate = 0;
     this.isScrubbing = false;
 
-    this.scene3d = this._createScene(document.getElementById("viewport"));
+    this.scene3d = new NullScene3D();
+  }
 
+  async start() {
+    this.scene3d = await this._createScene(document.getElementById("viewport"));
     this._cacheDom();
     this._bindEvents();
     this._init();
   }
 
   // A 3D failure (no WebGL) must not take the controls, calendar and timing down with it
-  _createScene(container) {
+  async _createScene(container) {
     try {
-      const scene = new F1Scene3D(container, (idx) => this.selectDriver(idx));
-      watchContextLoss(scene.renderer.domElement, container);
+      const scene = await createScene3D(container, (idx) => this.selectDriver(idx));
+      watchContextLoss(scene.canvas ?? scene.renderer.domElement, container);
       return scene;
     } catch (err) {
       console.error("3D view unavailable:", err);
@@ -808,10 +820,11 @@ class PitWall3DApp {
   }
 }
 
-function bootPitWall3D() {
+async function bootPitWall3D() {
   if (window.f1App) return;
   try {
     window.f1App = new PitWall3DApp();
+    await window.f1App.start();
   } catch (err) {
     console.error("Failed to initialize F1 3D Pit Wall:", err);
     const sub = document.getElementById("session-subtitle");

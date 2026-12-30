@@ -1,5 +1,5 @@
 """
-HTTP server for the Three.js 3D F1 Race Replay web application.
+HTTP server for the 3D F1 Race Replay web application.
 
 Usage:
     python main.py --web [--port 8765] [--no-browser]
@@ -31,6 +31,7 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("application/javascript", ".mjs")
 mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("application/wasm", ".wasm")
 mimetypes.add_type("application/octet-stream", ".bin")
 
 
@@ -377,7 +378,7 @@ def run_web_server(host: str = "127.0.0.1", port: int = 8765, open_browser: bool
 
     server = ReplayServer((host, port), make_handler(state))
     url = f"http://{host}:{port}"
-    print(f"🏎️  F1 3D Race Replay (Three.js) running at {url}", flush=True)
+    print(f"🏎️  F1 3D Race Replay running at {url}", flush=True)
     if open_browser:
         threading.Timer(0.4, lambda: webbrowser.open(url)).start()
     try:
