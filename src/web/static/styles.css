@@ -1188,3 +1188,21 @@ html, body {
 .volume-control.is-on .volume-readout {
   color: var(--text-main);
 }
+
+/* Short windows: the telemetry pod moves beside the left column instead of covering it, and the
+   column scrolls if it still does not fit above the playback bar. */
+@media (max-height: 960px) {
+  #left-hud {
+    bottom: 76px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+
+  #left-hud > * {
+    flex-shrink: 0;
+  }
+
+  #telemetry-pod {
+    left: 290px;
+  }
+}
