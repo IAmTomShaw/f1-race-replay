@@ -2,10 +2,15 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 import { Trackside } from "./trackside3d.js";
-import { WeatherFX } from "./weather3d.js?v=2";
-import { VenueScenery } from "./venue-scenery.js?v=4";
+import { WeatherFX } from "./weather3d.js?v=3";
+import { VenueScenery } from "./venue-scenery.js?v=5";
 import { fitDetailToStrip, repeatingDetailMaps } from "./surface-materials.js";
 import { KERB_WIDTH_M } from "./circuit-edge-layout.js";
+import { ReplayCinematic } from "./replay-cinematic.js";
+import { ReplayParticles } from "./replay-particles.js";
+import { HdriSky } from "./hdri-sky3d.js";
+import { SoftShadowRig } from "./soft-shadows3d.js";
+import { F1SuspensionRig, WHEEL_CORNERS, estimateCarDynamics } from "./suspension-physics.js";
 
 const DRY_ROAD_ROUGHNESS = 0.96; // scales the roughness map, which averages about 0.8
 const ROAD_NORMAL_SCALE = 0.8;
@@ -90,37 +95,48 @@ function makeCheckeredTexture() {
   return tex;
 }
 
-function buildF1CarMesh(hexColor) {
+function buildF1CarMesh(hexColor, contactShadowMesh) {
   // Nose points along +Z, roof along +Y, width along X (~5.6m long x 2.0m wide)
   const group = new THREE.Group();
   const teamColor = new THREE.Color(hexColor || "#e10600");
 
+  // Sprung chassis group (moves with live suspension heave, pitch & roll)
+  const chassisGroup = new THREE.Group();
+  group.add(chassisGroup);
+
   const bodyMat = new THREE.MeshStandardMaterial({
     color: teamColor,
-    metalness: 0.42,
-    roughness: 0.28,
+    metalness: 0.52,
+    roughness: 0.22,
   });
   const carbonMat = new THREE.MeshStandardMaterial({
     color: 0x15181f,
-    metalness: 0.25,
-    roughness: 0.65,
+    metalness: 0.30,
+    roughness: 0.52,
   });
   const rubberMat = new THREE.MeshStandardMaterial({
     color: 0x111215,
-    roughness: 0.85,
+    roughness: 0.86,
+  });
+  const rimMat = new THREE.MeshStandardMaterial({
+    color: 0x2b313c,
+    metalness: 0.78,
+    roughness: 0.26,
   });
 
   // Carbon floorplank
   const floor = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.08, 5.1), carbonMat);
   floor.position.set(0, 0.14, 0.05);
   floor.castShadow = true;
-  group.add(floor);
+  floor.receiveShadow = true;
+  chassisGroup.add(floor);
 
   // Main monocoque / engine cover
   const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.44, 3.3), bodyMat);
   chassis.position.set(0, 0.40, -0.15);
   chassis.castShadow = true;
-  group.add(chassis);
+  chassis.receiveShadow = true;
+  chassisGroup.add(chassis);
 
   // Tapered nosecone (+Z)
   const noseGeo = new THREE.ConeGeometry(0.32, 1.75, 4);
@@ -130,34 +146,38 @@ function buildF1CarMesh(hexColor) {
   nose.scale.set(1.05, 0.62, 1.0);
   nose.position.set(0, 0.30, 2.18);
   nose.castShadow = true;
-  group.add(nose);
+  nose.receiveShadow = true;
+  chassisGroup.add(nose);
 
   // Sculpted sidepods
   for (const side of [-1, 1]) {
     const pod = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.34, 2.05), bodyMat);
     pod.position.set(side * 0.58, 0.35, -0.25);
     pod.castShadow = true;
-    group.add(pod);
+    pod.receiveShadow = true;
+    chassisGroup.add(pod);
   }
 
   // Airbox / T-cam fin
   const airbox = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.36, 1.15), bodyMat);
   airbox.position.set(0, 0.72, -0.55);
-  group.add(airbox);
+  airbox.castShadow = true;
+  chassisGroup.add(airbox);
 
   const tCam = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, 0.10), carbonMat);
   tCam.position.set(0, 0.94, -0.25);
-  group.add(tCam);
+  chassisGroup.add(tCam);
 
   // Driver helmet + Halo
   const helmetMat = new THREE.MeshStandardMaterial({
     color: teamColor.clone().offsetHSL(0.08, 0.1, 0.15),
-    metalness: 0.5,
-    roughness: 0.2,
+    metalness: 0.68,
+    roughness: 0.14,
   });
   const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 10), helmetMat);
   helmet.position.set(0, 0.66, 0.18);
-  group.add(helmet);
+  helmet.castShadow = true;
+  chassisGroup.add(helmet);
 
   const halo = new THREE.Mesh(
     new THREE.TorusGeometry(0.30, 0.032, 8, 16, Math.PI),
@@ -166,75 +186,120 @@ function buildF1CarMesh(hexColor) {
   halo.rotation.x = Math.PI / 2 - 0.18;
   halo.rotation.z = -Math.PI / 2;
   halo.position.set(0, 0.74, 0.22);
-  group.add(halo);
+  halo.castShadow = true;
+  chassisGroup.add(halo);
 
   // Front wing + endplates
   const frontWing = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.06, 0.48), carbonMat);
   frontWing.position.set(0, 0.13, 2.72);
-  group.add(frontWing);
+  frontWing.castShadow = true;
+  chassisGroup.add(frontWing);
   const fwFlap = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.05, 0.24), bodyMat);
   fwFlap.position.set(0, 0.18, 2.62);
-  group.add(fwFlap);
+  fwFlap.castShadow = true;
+  chassisGroup.add(fwFlap);
   for (const side of [-1, 1]) {
     const ep = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.26, 0.54), bodyMat);
     ep.position.set(side * 0.98, 0.22, 2.70);
-    group.add(ep);
+    ep.castShadow = true;
+    chassisGroup.add(ep);
   }
 
   // Rear wing assembly + animated DRS upper flap
   for (const side of [-1, 1]) {
     const rwEnd = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.62, 0.52), carbonMat);
     rwEnd.position.set(side * 0.54, 0.68, -2.42);
-    group.add(rwEnd);
+    rwEnd.castShadow = true;
+    chassisGroup.add(rwEnd);
   }
   const rwMain = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.06, 0.34), carbonMat);
   rwMain.position.set(0, 0.72, -2.42);
-  group.add(rwMain);
+  rwMain.castShadow = true;
+  chassisGroup.add(rwMain);
 
   const drsMat = new THREE.MeshStandardMaterial({
     color: teamColor,
     emissive: new THREE.Color(0x000000),
-    metalness: 0.35,
-    roughness: 0.3,
+    metalness: 0.45,
+    roughness: 0.25,
   });
   const drsFlap = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.05, 0.26), drsMat);
   drsFlap.position.set(0, 0.92, -2.46);
   drsFlap.rotation.x = 0.38; // Closed angle
-  group.add(drsFlap);
+  drsFlap.castShadow = true;
+  chassisGroup.add(drsFlap);
 
   // Rear ERS / Brake rain light
   const brakeLightMat = new THREE.MeshBasicMaterial({ color: 0x330505 });
   const brakeLight = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.06), brakeLightMat);
   brakeLight.position.set(0, 0.34, -2.56);
-  group.add(brakeLight);
+  chassisGroup.add(brakeLight);
 
-  // 4 Pirelli Wheels + Dynamic Compound Sidewall Rings
+  // 4 Independent Pirelli Wheel Uprights + Steering Knuckles + Articulated Double Wishbones
   const tyreRingMat = new THREE.MeshBasicMaterial({ color: TYRE_RING_COLORS[1] });
   const wheelGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.38, 18);
   wheelGeo.rotateZ(Math.PI / 2);
+  const rimGeo = new THREE.CylinderGeometry(0.20, 0.20, 0.39, 14);
+  rimGeo.rotateZ(Math.PI / 2);
   const ringGeo = new THREE.TorusGeometry(0.24, 0.028, 8, 18);
   ringGeo.rotateY(Math.PI / 2);
+  const strutGeo = new THREE.BoxGeometry(1, 0.032, 0.048);
 
-  const wheelCoords = [
-    [-0.88, 0.35, 1.72],
-    [0.88, 0.35, 1.72],
-    [-0.90, 0.36, -1.78],
-    [0.90, 0.36, -1.78],
-  ];
   const wheels = [];
-  for (const [wx, wy, wz] of wheelCoords) {
-    const wGroup = new THREE.Group();
-    wGroup.position.set(wx, wy, wz);
+  const wheelUprights = [];
+  const steerGroups = [];
+  const wishbones = [];
+
+  for (const corner of WHEEL_CORNERS) {
+    const upright = new THREE.Group();
+    upright.position.set(corner.x, corner.y, corner.z);
+
+    const steerGroup = new THREE.Group();
+    upright.add(steerGroup);
+
+    const spinGroup = new THREE.Group();
+    steerGroup.add(spinGroup);
+
     const tyre = new THREE.Mesh(wheelGeo, rubberMat);
     tyre.castShadow = true;
-    wGroup.add(tyre);
+    tyre.receiveShadow = true;
+    spinGroup.add(tyre);
+
+    const rim = new THREE.Mesh(rimGeo, rimMat);
+    spinGroup.add(rim);
 
     const outerRing = new THREE.Mesh(ringGeo, tyreRingMat);
-    outerRing.position.x = Math.sign(wx) * 0.195;
-    wGroup.add(outerRing);
+    outerRing.position.x = corner.side * 0.195;
+    spinGroup.add(outerRing);
 
-    group.add(wGroup);
-    wheels.push(wGroup);
+    group.add(upright);
+    wheelUprights.push(upright);
+    steerGroups.push(steerGroup);
+    wheels.push(spinGroup);
+
+    // Visible upper & lower carbon suspension wishbones connecting chassis to each upright
+    const upperArm = new THREE.Mesh(strutGeo, carbonMat);
+    const lowerArm = new THREE.Mesh(strutGeo, carbonMat);
+    upperArm.castShadow = true;
+    lowerArm.castShadow = true;
+    group.add(upperArm, lowerArm);
+    wishbones.push({
+      corner,
+      upperArm,
+      lowerArm,
+      innerX: corner.side * 0.30,
+      outerX: corner.x - corner.side * 0.18,
+      upperInnerY: corner.y + 0.15,
+      lowerInnerY: corner.y - 0.13,
+      upperOuterY: corner.y + 0.11,
+      lowerOuterY: corner.y - 0.11,
+      z: corner.z,
+    });
+  }
+
+  // Soft AO contact shadow beneath the floorplank & wheels
+  if (contactShadowMesh) {
+    group.add(contactShadowMesh);
   }
 
   // Selection halo ring on the asphalt beneath selected car
@@ -252,11 +317,16 @@ function buildF1CarMesh(hexColor) {
   group.add(selRing);
 
   group.userData = {
+    chassisGroup,
     drsFlap,
     drsMat,
     brakeLightMat,
     tyreRingMat,
     wheels,
+    wheelUprights,
+    steerGroups,
+    wishbones,
+    contactShadow: contactShadowMesh || null,
     selRing,
     currentTyre: -1,
   };
@@ -324,7 +394,7 @@ export class F1Scene3D {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.container.appendChild(this.renderer.domElement);
 
     this.labelRenderer = new CSS2DRenderer();
@@ -351,6 +421,23 @@ export class F1Scene3D {
     this.scene.add(this.trackGroup, this.drsGroup, this.cornerGroup, this.carsGroup);
 
     this.weatherFx = new WeatherFX(this.scene, { sunLight: this.sunLight, hemiLight: this.hemiLight });
+    this.hdriSky = new HdriSky(this.scene, this.renderer);
+    this.weatherFx.setUseHdriSky(true);
+    this.softShadows = new SoftShadowRig(this.renderer, this.scene, this.sunLight);
+    this.showHdriSky = true;
+    this.showSoftShadows = true;
+    this.showTerrainDeform = true;
+    this.showSuspension = true;
+    this._simClock = 0;
+    this._sculpting = false;
+    this._unitX = new THREE.Vector3(1, 0, 0);
+    this._strutDir = new THREE.Vector3();
+
+    this.cinematic = new ReplayCinematic(this.renderer);
+    this.cinematic.resize();
+    this.particles = new ReplayParticles(this.scene);
+    this.showCinematic = true;
+    this.renderer.domElement.addEventListener("webglcontextrestored", () => this.resetCinematicMotion());
     this.trackside = new Trackside(this.scene);
     this.scenery = new VenueScenery(this.scene);
     this.roadMat = null;
@@ -410,14 +497,29 @@ export class F1Scene3D {
     this._worldUp = new THREE.Vector3(0, 1, 0);
     this._basisMat = new THREE.Matrix4();
 
-    // Raycasting for clicking 3D cars
+    // Raycasting for clicking 3D cars and Shift+Drag interactive terrain sculpting
     this._raycaster = new THREE.Raycaster();
     this._pointer = new THREE.Vector2();
     this._downXY = [0, 0];
     this.renderer.domElement.addEventListener("pointerdown", (e) => {
       this._downXY = [e.clientX, e.clientY];
+      if (e.shiftKey && this.showTerrainDeform && (this.cameraMode === "orbit" || this.cameraMode === "top")) {
+        this._sculpting = true;
+        this.controls.enabled = false;
+        this._sculptTerrainFromPointer(e);
+      }
+    });
+    this.renderer.domElement.addEventListener("pointermove", (e) => {
+      if (this._sculpting) {
+        this._sculptTerrainFromPointer(e);
+      }
     });
     this.renderer.domElement.addEventListener("pointerup", (e) => {
+      if (this._sculpting) {
+        this._sculpting = false;
+        this.controls.enabled = this.cameraMode === "orbit" || this.cameraMode === "top";
+        return;
+      }
       const dx = e.clientX - this._downXY[0];
       const dy = e.clientY - this._downXY[1];
       if (dx * dx + dy * dy < 25) {
@@ -461,6 +563,8 @@ export class F1Scene3D {
   loadSessionScene(meta) {
     this.rawTrack = meta.track;
     this._rebuildCars(meta.drivers);
+    this.cinematic.setCars([this.scMesh, ...this.carEntries.map((entry) => entry.group)]);
+    this.resetCinematicMotion();
     this.trackside.rebuild(this.rawTrack, this.elevScale);
     this.trailHistory = [];
 
@@ -472,7 +576,9 @@ export class F1Scene3D {
     const cx = (b.min_x + b.max_x) / 2;
     const cz = (b.min_z + b.max_z) / 2;
     this._circuitSpan = maxSpan;
+    this.softShadows.setCircuitSpan(maxSpan);
     this.scenery.rebuild(meta, this.trackside.plan, maxSpan, this.elevScale);
+    this.scenery.setTerrainDeformationEnabled(this.showTerrainDeform);
     this._rebuildTrackGeometry();
     this.weatherFx.layoutForCircuit(cx, cz, maxSpan);
 
@@ -680,10 +786,14 @@ export class F1Scene3D {
       for (const s of [-1, 1]) {
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, postH, 10), trussMat);
         post.position.set(s * (gantryWidth * 0.5), postH * 0.5, 0);
+        post.castShadow = true;
+        post.receiveShadow = true;
         gantryGroup.add(post);
       }
       const beam = new THREE.Mesh(new THREE.BoxGeometry(gantryWidth + 0.8, 0.9, 0.9), trussMat);
       beam.position.set(0, postH, 0);
+      beam.castShadow = true;
+      beam.receiveShadow = true;
       gantryGroup.add(beam);
 
       // 5 Iconic Red F1 Start Light Pods
@@ -740,7 +850,8 @@ export class F1Scene3D {
     this.carEntries = [];
 
     driversMeta.forEach((drv, idx) => {
-      const meshGroup = buildF1CarMesh(drv.color);
+      const contactShadow = this.softShadows.createContactShadowMesh();
+      const meshGroup = buildF1CarMesh(drv.color, contactShadow);
       meshGroup.scale.setScalar(this.carScale);
 
       const labelEl = document.createElement("div");
@@ -760,6 +871,9 @@ export class F1Scene3D {
         obj.userData.driverIdx = idx;
       });
 
+      const suspension = new F1SuspensionRig();
+      suspension.enabled = this.showSuspension;
+
       this.carsGroup.add(meshGroup);
       this.carEntries.push({
         code: drv.code,
@@ -768,7 +882,14 @@ export class F1Scene3D {
         labelEl,
         labelObj,
         pos: new THREE.Vector3(),
+        prevPos: new THREE.Vector3(),
         forward: new THREE.Vector3(0, 0, 1),
+        prevForward: new THREE.Vector3(0, 0, 1),
+        prevSpeedMs: 0,
+        hasPrev: false,
+        trackIdx: -1,
+        suspension,
+        lastPose: suspension.getPose(),
         visible: false,
       });
     });
@@ -795,6 +916,7 @@ export class F1Scene3D {
   }
 
   selectDriver(idx) {
+    if (idx !== this.selectedDriverIdx) this.cinematic.resetMotion();
     this.selectedDriverIdx = idx;
     this.trailHistory = [];
     this.carEntries.forEach((entry, i) => {
@@ -808,6 +930,7 @@ export class F1Scene3D {
   }
 
   setElevationScale(val) {
+    this.resetCinematicMotion();
     this.elevScale = val;
     this.scenery.setElevationScale(val);
     this._rebuildTrackGeometry();
@@ -819,8 +942,167 @@ export class F1Scene3D {
     this.weatherFx.setConditions(sample);
   }
 
+  _sculptTerrainFromPointer(event) {
+    const mesh = this.scenery.getDeformableMesh();
+    if (!mesh) return;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this._pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    this._pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    this._raycaster.setFromCamera(this._pointer, this.camera);
+    const hits = this._raycaster.intersectObject(mesh, false);
+    if (hits.length > 0) {
+      const pt = hits[0].point;
+      this.scenery.sculptTerrain(pt.x, pt.z, {
+        radiusM: 16,
+        strengthM: 0.42,
+        mode: event.altKey ? "raise" : "crater",
+        wetness: this.weatherFx.wetness,
+      });
+    }
+  }
+
+  _nearestTrackOffset(entry, wx, wz) {
+    const track = this.rawTrack;
+    if (!track || !track.x.length) return { dist: 0, idx: 0 };
+    const xs = track.x;
+    const zs = track.z;
+    const n = xs.length;
+    let bestIdx = entry.trackIdx >= 0 ? entry.trackIdx : 0;
+    let bestDistSq = Infinity;
+
+    if (entry.trackIdx >= 0) {
+      const win = 24;
+      for (let off = -win; off <= win; off++) {
+        const i = (entry.trackIdx + off + n) % n;
+        const dx = wx - xs[i];
+        const dz = wz - zs[i];
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestDistSq) {
+          bestDistSq = d2;
+          bestIdx = i;
+        }
+      }
+    }
+    if (bestDistSq > 900) {
+      bestDistSq = Infinity;
+      for (let i = 0; i < n; i++) {
+        const dx = wx - xs[i];
+        const dz = wz - zs[i];
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestDistSq) {
+          bestDistSq = d2;
+          bestIdx = i;
+        }
+      }
+    }
+    entry.trackIdx = bestIdx;
+    return { dist: Math.sqrt(bestDistSq), idx: bestIdx };
+  }
+
+  _applySuspensionPose(ud, pose) {
+    ud.chassisGroup.position.y = pose.chassisHeave;
+    ud.chassisGroup.rotation.x = pose.chassisPitch;
+    ud.chassisGroup.rotation.z = pose.chassisRoll;
+
+    for (let i = 0; i < 4; i++) {
+      const c = WHEEL_CORNERS[i];
+      ud.wheelUprights[i].position.y = c.y + pose.wheelOffsets[i];
+      if (c.isFront) {
+        ud.steerGroups[i].rotation.y = pose.steerAngle;
+      }
+      const wb = ud.wishbones[i];
+      const chassisDeltaY = pose.chassisHeave - pose.chassisPitch * wb.z + pose.chassisRoll * wb.innerX;
+      const wheelDeltaY = pose.wheelOffsets[i];
+      this._placeWishbone(wb.upperArm, wb.innerX, wb.upperInnerY + chassisDeltaY, wb.outerX, wb.upperOuterY + wheelDeltaY, wb.z);
+      this._placeWishbone(wb.lowerArm, wb.innerX, wb.lowerInnerY + chassisDeltaY, wb.outerX, wb.lowerOuterY + wheelDeltaY, wb.z);
+    }
+  }
+
+  _placeWishbone(mesh, ix, iy, ox, oy, z) {
+    const dx = ox - ix;
+    const dy = oy - iy;
+    const len = Math.hypot(dx, dy) || 0.01;
+    mesh.position.set((ix + ox) * 0.5, (iy + oy) * 0.5, z);
+    mesh.scale.set(len, 1, 1);
+    this._strutDir.set(dx / len, dy / len, 0);
+    mesh.quaternion.setFromUnitVectors(this._unitX, this._strutDir);
+  }
+
+  setShowHdriSky(show) {
+    this.showHdriSky = Boolean(show);
+    this.hdriSky.setEnabled(this.showHdriSky);
+    this.weatherFx.setUseHdriSky(this.showHdriSky);
+  }
+
+  setShowSoftShadows(show) {
+    this.showSoftShadows = Boolean(show);
+    this.softShadows.setEnabled(this.showSoftShadows);
+  }
+
+  setShowTerrainDeformation(show) {
+    this.showTerrainDeform = Boolean(show);
+    this.scenery.setTerrainDeformationEnabled(this.showTerrainDeform);
+  }
+
+  resetTerrainDeformation() {
+    this.scenery.resetTerrainDeformation();
+  }
+
+  setShowSuspension(show) {
+    this.showSuspension = Boolean(show);
+    for (const entry of this.carEntries) {
+      entry.suspension.enabled = this.showSuspension;
+      if (!this.showSuspension) {
+        entry.suspension.reset();
+        entry.lastPose = entry.suspension.getPose();
+        this._applySuspensionPose(entry.group.userData, entry.lastPose);
+      }
+    }
+  }
+
+  /** Live suspension & terrain-deformation telemetry for the HUD. */
+  selectedSuspensionState() {
+    const sel = this.carEntries[this.selectedDriverIdx];
+    const deform = this.scenery.getDeformationStats();
+    if (!sel || !sel.visible) {
+      return {
+        enabled: this.showSuspension,
+        rideHeightMm: 0,
+        pitchDeg: 0,
+        rollDeg: 0,
+        steerDeg: 0,
+        compressionMm: [0, 0, 0, 0],
+        normalLoadKn: [0, 0, 0, 0],
+        terrainImprints: deform.imprints,
+      };
+    }
+    const p = sel.lastPose;
+    const radToDeg = 180 / Math.PI;
+    return {
+      enabled: this.showSuspension,
+      rideHeightMm: p.rideHeightDeltaM * 1000,
+      pitchDeg: p.chassisPitch * radToDeg,
+      rollDeg: p.chassisRoll * radToDeg,
+      steerDeg: p.steerAngle * radToDeg,
+      compressionMm: p.compression.map((c) => c * 1000),
+      normalLoadKn: p.normalLoad.map((n) => n / 1000),
+      terrainImprints: deform.imprints,
+    };
+  }
+
   setShowWeather(show) {
     this.weatherFx.setEnabled(show);
+  }
+
+  setShowCinematic(show) {
+    this.showCinematic = show;
+    this.particles.points.visible = show;
+    this.resetCinematicMotion();
+  }
+
+  resetCinematicMotion() {
+    this.cinematic.resetMotion();
+    this.particles.reset();
   }
 
   setShowCrowds(show) {
@@ -828,6 +1110,7 @@ export class F1Scene3D {
   }
 
   setCarScale(val) {
+    this.resetCinematicMotion();
     this.carScale = val;
     for (const entry of this.carEntries) {
       entry.group.scale.setScalar(val);
@@ -836,6 +1119,7 @@ export class F1Scene3D {
   }
 
   setCameraMode(mode) {
+    if (mode !== this.cameraMode) this.cinematic.resetMotion();
     this.cameraMode = mode;
     this.controls.enabled = mode === "orbit" || mode === "top";
     if (mode === "top") {
@@ -868,7 +1152,7 @@ export class F1Scene3D {
     this.trailLine.visible = show;
   }
 
-  updateFrame(floats, frameFloatIndex, numFrames, slotsPerFrame, floatsPerSlot, dtWall) {
+  updateFrame(floats, frameFloatIndex, numFrames, slotsPerFrame, floatsPerSlot, dtWall, advancing) {
     if (!floats || numFrames === 0) return;
 
     const f0 = Math.max(0, Math.min(numFrames - 1, Math.floor(frameFloatIndex)));
@@ -923,6 +1207,12 @@ export class F1Scene3D {
       this.scMesh.visible = false;
     }
 
+    this._simClock += advancing ? dtWall : 0;
+    const halfTrackW = (this.rawTrack?.width_m || 14) * 0.5;
+    const kerbOuterW = halfTrackW + KERB_WIDTH_M + 0.6;
+    const wetness = this.weatherFx.wetness;
+    const atmosphere = this.weatherFx.current;
+
     // Update all 20 F1 cars
     for (let d = 0; d < this.carEntries.length; d++) {
       const entry = this.carEntries[d];
@@ -932,6 +1222,7 @@ export class F1Scene3D {
       const x0 = floats[base0];
       if (!Number.isFinite(x0)) {
         entry.visible = false;
+        entry.hasPrev = false;
         entry.group.visible = false;
         entry.labelObj.visible = false;
         continue;
@@ -979,7 +1270,11 @@ export class F1Scene3D {
 
       // Unpack telemetry visual states (tyre color, DRS flap, brake light, wheel spin)
       const speedKph = floats[base0 + 3] || 0;
+      const throttlePct = floats[base0 + 4] || 0;
       const brakePct = floats[base0 + 5] || 0;
+      entry.speedKph = speedKph;
+      entry.brakePct = brakePct;
+      const speedMs = speedKph / 3.6;
       const packedA = Math.round(floats[base0 + 6] || 0);
       const packedB = Math.round(floats[base0 + 7] || 0);
       const pos = Math.floor((packedA % 10000) / 100);
@@ -1000,16 +1295,110 @@ export class F1Scene3D {
       ud.brakeLightMat.color.setHex(brakePct > 25 ? 0xff1a1a : 0x2a0505);
 
       // Spin wheels proportional to car speed
-      const spinRad = (speedKph / 3.6) * dtWall * 2.8;
+      const spinRad = speedMs * dtWall * 2.8;
       for (const w of ud.wheels) {
         w.rotation.x += spinRad;
       }
+
+      // Reset suspension cleanly on timeline scrub / teleport
+      const teleported = !entry.hasPrev || entry.pos.distanceToSquared(entry.prevPos) > 625;
+      if (teleported) {
+        entry.suspension.reset();
+        entry.prevForward.copy(entry.forward);
+        entry.prevPos.copy(entry.pos);
+        entry.prevSpeedMs = speedMs;
+        entry.hasPrev = true;
+      }
+
+      const dyn = advancing
+        ? estimateCarDynamics({
+            prevForward: entry.prevForward,
+            currForward: entry.forward,
+            prevSpeedMs: entry.prevSpeedMs,
+            currSpeedMs: speedMs,
+            dt: Math.max(dtWall, 1 / 120),
+          })
+        : { longAccel: 0, latAccel: 0, yawRate: 0 };
+
+      // Sample per-wheel kerb contact & terrain deformation heightfield
+      const trackInfo = this._nearestTrackOffset(entry, wx, wz);
+      const roadHeights = [0, 0, 0, 0];
+      const kerbHits = [0, 0, 0, 0];
+      const wheelWorldXZ = [];
+      const cs = this.carScale;
+
+      for (let wi = 0; wi < 4; wi++) {
+        const c = WHEEL_CORNERS[wi];
+        const wwx = wx + (this._right.x * c.x + entry.forward.x * c.z) * cs;
+        const wwz = wz + (this._right.z * c.x + entry.forward.z * c.z) * cs;
+        wheelWorldXZ.push([wwx, wwz]);
+
+        const wheelCenterDist = Math.hypot(
+          wwx - (this.rawTrack?.x[trackInfo.idx] ?? wx),
+          wwz - (this.rawTrack?.z[trackInfo.idx] ?? wz)
+        );
+        if (wheelCenterDist > halfTrackW - 1.1 && wheelCenterDist < kerbOuterW) {
+          kerbHits[wi] = Math.min(1, (wheelCenterDist - (halfTrackW - 1.1)) / 1.4);
+        }
+        const deform = this.scenery.terrainDeltaAt(wwx, wwz);
+        if (deform.inBounds) {
+          const groundWeight = wheelCenterDist > halfTrackW - 0.8 ? 1.0 : 0.35;
+          roadHeights[wi] = deform.deltaY * groundWeight;
+        }
+      }
+
+      const pose = entry.suspension.step({
+        dt: advancing ? dtWall : 0,
+        speedMs,
+        longAccel: dyn.longAccel,
+        latAccel: dyn.latAccel,
+        yawRate: dyn.yawRate,
+        brakePct,
+        throttlePct,
+        drsOpen: drsState === 2,
+        roadHeights,
+        kerbHits,
+        surfaceTime: this._simClock + d * 0.37,
+      });
+      entry.lastPose = pose;
+      this._applySuspensionPose(ud, pose);
+      this.softShadows.updateCarContactShadow(ud.contactShadow, pose.rideHeightDeltaM, atmosphere);
+
+      // Imprint dynamic wheel ruts & displaced berms into trackside gravel/turf/shoulders
+      if (advancing && this.showTerrainDeform && speedMs > 4) {
+        const slip = Math.min(1, (brakePct / 100) * 0.75 + Math.abs(dyn.latAccel) / 38);
+        const edgeTrigger = halfTrackW - 0.65;
+        const cornerTrigger = halfTrackW * 0.48;
+        for (let wi = 0; wi < 4; wi++) {
+          const [wwx, wwz] = wheelWorldXZ[wi];
+          const nearTrack = Math.hypot(
+            wwx - (this.rawTrack?.x[trackInfo.idx] ?? wx),
+            wwz - (this.rawTrack?.z[trackInfo.idx] ?? wz)
+          );
+          if (nearTrack > edgeTrigger || (nearTrack > cornerTrigger && slip > 0.42)) {
+            this.scenery.imprintWheel(wwx, wwz, {
+              radiusM: 2.8,
+              depthM: 0.048,
+              loadN: pose.normalLoad[wi],
+              slip,
+              wetness,
+            });
+          }
+        }
+      }
+
+      entry.prevForward.copy(entry.forward);
+      entry.prevPos.copy(entry.pos);
+      entry.prevSpeedMs = speedMs;
 
       const txtNode = entry.labelEl.querySelector(".lbl-txt");
       if (txtNode) {
         txtNode.textContent = pos > 0 ? `P${pos} ${entry.code}` : entry.code;
       }
     }
+
+    // Flush any modified terrain deformation vertices & normals to the GPU
+    this.scenery.syncDeformedTerrain(wetness);
 
     // Update motion wake trail + active camera for selected car
     const sel = this.carEntries[this.selectedDriverIdx];
@@ -1036,11 +1425,33 @@ export class F1Scene3D {
       this.controls.update();
     }
 
-    this.weatherFx.update(dtWall, this.camera, this._focusPoint());
+    const focus = this._focusPoint();
+    this.weatherFx.update(dtWall, this.camera, focus);
+    this.hdriSky.update(this.weatherFx.current, dtWall, this.camera);
+    if (this.showHdriSky) {
+      this.sunLight.color.copy(this.hdriSky.directSunColor);
+      this.scene.fog.color.copy(this.hdriSky.horizonColor);
+    } else {
+      this.sunLight.color.setHex(0xfff4e0);
+    }
+    this.softShadows.update({
+      focus,
+      cameraPos: this.camera.position,
+      sunDir: this.hdriSky.sunDirection,
+      atmosphere: this.weatherFx.current,
+    });
     this.trackside.update(dtWall, this.weatherFx.wind, this.camera.position);
     this._applyTrackWetness(this.weatherFx.wetness);
 
-    this.renderer.render(this.scene, this.camera);
+    if (this.showCinematic) {
+      const atmosphere = this.weatherFx.current;
+      this.particles.update(advancing ? dtWall : 0, this.cinematic.frame.height, this.camera,
+        this.carEntries, atmosphere);
+      this.cinematic.render(this.scene, this.camera, this.sunLight, atmosphere,
+        this.rawTrack.bounds.min_y * this.elevScale, dtWall);
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
     this.labelRenderer.render(this.scene, this.camera);
   }
 
@@ -1094,15 +1505,17 @@ export class F1Scene3D {
       this.camera.position.copy(this._smoothCamPos);
       this.camera.lookAt(this._smoothCamLook);
     } else if (this.cameraMode === "onboard") {
-      // Halo / T-Cam POV mounted right above cockpit looking down nosecone
+      // Halo / T-Cam POV mounted right above cockpit, subtly coupled to live suspension heave/pitch
+      const heaveLift = (sel.lastPose?.chassisHeave ?? 0) * this.carScale * 0.65;
+      const pitchDip = (sel.lastPose?.chassisPitch ?? 0) * 18.0;
       const camPos = this._vA
         .copy(sel.pos)
-        .add(new THREE.Vector3(0, 1.08 * this.carScale, 0))
+        .add(new THREE.Vector3(0, 1.08 * this.carScale + heaveLift, 0))
         .addScaledVector(sel.forward, -0.1 * this.carScale);
       const lookPos = this._vB
         .copy(sel.pos)
         .addScaledVector(sel.forward, 38.0)
-        .add(new THREE.Vector3(0, 0.72 * this.carScale, 0));
+        .add(new THREE.Vector3(0, 0.72 * this.carScale - pitchDip, 0));
       this.camera.position.copy(camPos);
       this.camera.lookAt(lookPos);
     } else if (this.cameraMode === "heli") {
@@ -1128,6 +1541,7 @@ export class F1Scene3D {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.cinematic.resize();
     this.labelRenderer.setSize(w, h);
   }
 }
