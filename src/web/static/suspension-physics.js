@@ -56,6 +56,7 @@ export class F1SuspensionRig {
   /** @param {Partial<typeof DEFAULT_SUSPENSION_SPEC>} [overrides] */
   constructor(overrides = {}) {
     this.spec = { ...DEFAULT_SUSPENSION_SPEC, ...overrides };
+    this.enabled = true;
     this.reset();
   }
 
@@ -81,7 +82,6 @@ export class F1SuspensionRig {
     this.bottoming = 0;
     this.longAccel = 0;
     this.latAccel = 0;
-    this.enabled = true;
   }
 
   /**

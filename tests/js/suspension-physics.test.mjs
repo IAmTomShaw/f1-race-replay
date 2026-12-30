@@ -89,3 +89,13 @@ test("disabling suspension zeroes visual articulation and estimateCarDynamics de
   assert.ok(dyn.yawRate > 0.5, "turning from +Z toward +X should yield positive (left) yaw rate");
   assert.ok(dyn.latAccel > 20);
 });
+
+test("resetting the rig keeps it switched off, so the Suspension toggle stays off", () => {
+  const rig = new F1SuspensionRig();
+  rig.enabled = false;
+  rig.reset();
+  const pose = rig.step({ dt: 1 / 60, speedMs: 80, brakePct: 100, latAccel: 30 });
+  assert.equal(rig.enabled, false);
+  assert.equal(pose.chassisHeave, 0);
+  assert.equal(pose.chassisPitch, 0);
+});
