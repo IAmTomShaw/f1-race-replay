@@ -1,6 +1,7 @@
 import gzip
 import http.client
 import json
+import socket
 import threading
 from http.server import ThreadingHTTPServer
 from types import SimpleNamespace
@@ -19,7 +20,7 @@ from src.web.data_builder import (
     build_web_session_payload,
     pack_frames_binary,
 )
-from src.web.server import ReplayWebState, make_handler
+from src.web.server import ReplayServer, ReplayWebState, make_handler
 
 
 class _SessionWithoutTimingData:
@@ -234,3 +235,17 @@ def test_demo_payload_cycles_through_weather_conditions():
     assert {c["sky"] for c in conditions} >= {"clear", "partly_cloudy", "cloudy", "overcast"}
     times = [s["t"] for s in meta["weather_timeline"]]
     assert times == sorted(times) and times[-1] < meta["session_info"]["duration_s"]
+
+
+def test_server_queues_a_burst_of_connections_from_several_tabs():
+    # Not serving yet, so every connection has to wait in the listen queue
+    server = ReplayServer(("127.0.0.1", 0), make_handler(ReplayWebState()))
+    clients = []
+    try:
+        for _ in range(24):
+            clients.append(socket.create_connection(server.server_address, timeout=2))
+        assert len(clients) == 24
+    finally:
+        for client in clients:
+            client.close()
+        server.server_close()

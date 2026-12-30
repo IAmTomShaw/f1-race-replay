@@ -359,13 +359,23 @@ def make_handler(state: ReplayWebState):
     return ReplayRequestHandler
 
 
+class ReplayServer(ThreadingHTTPServer):
+    """Holds a burst of connections until they are accepted.
+
+    A browser opens six at once per tab, but the default queue holds five. A dropped connection
+    loses a JavaScript module, and the page then stays blank.
+    """
+
+    request_queue_size = 128
+
+
 def run_web_server(host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True):
     enable_cache()
     state = ReplayWebState()
     # Warm up instant 3D demo payload
     state.get_demo()
 
-    server = ThreadingHTTPServer((host, port), make_handler(state))
+    server = ReplayServer((host, port), make_handler(state))
     url = f"http://{host}:{port}"
     print(f"🏎️  F1 3D Race Replay (Three.js) running at {url}", flush=True)
     if open_browser:
