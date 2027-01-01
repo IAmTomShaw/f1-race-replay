@@ -51,7 +51,7 @@ target_include_directories(f1effects PUBLIC effects)
 target_link_libraries(f1effects PUBLIC f1gfx)
 
 add_library(f1scene STATIC
-  scene/barriers.cpp scene/camera_rig.cpp scene/car_field.cpp scene/car_model.cpp scene/cars.cpp scene/hdri_dome.cpp
+  scene/barriers.cpp scene/camera_rig.cpp scene/car_field.cpp scene/car_model.cpp scene/cars.cpp scene/circuit_replay.cpp scene/hdri_dome.cpp
   scene/landmarks.cpp scene/particles.cpp scene/replay_scene.cpp scene/scatter.cpp scene/scene_report.cpp scene/scenery.cpp
   scene/scenery_props.cpp scene/session.cpp scene/surface_library.cpp scene/terrain.cpp scene/track_mesh.cpp
   scene/track_objects.cpp scene/trackside.cpp scene/weather_fx.cpp)
@@ -119,6 +119,11 @@ endif()
 
 enable_testing()
 if(NOT EMSCRIPTEN)
+  add_subdirectory(track_engine)
+  add_executable(circuit_replay_test tests/circuit_replay_test.cpp)
+  target_link_libraries(circuit_replay_test PRIVATE f1scene)
+  file(GLOB REPLAY_CIRCUITS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/track_engine/tracks/*.csv")
+  add_test(NAME circuit_replay COMMAND circuit_replay_test ${REPLAY_CIRCUITS})
   add_executable(rendering_test tests/rendering_test.cpp)
   target_link_libraries(rendering_test PRIVATE f1scene)
   add_test(NAME rendering COMMAND rendering_test)

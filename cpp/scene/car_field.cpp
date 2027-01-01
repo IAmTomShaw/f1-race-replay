@@ -60,7 +60,7 @@ gfx::NodePtr CarField::makeContactShadow() const {
 }
 
 void CarField::rebuild(const Session& session, double scale) {
-  track_ = session.track;
+  engine_ = session.engine;
   scale_ = scale;
   fleet_.setRigs({});
   group_->clear();
@@ -97,12 +97,14 @@ void CarField::setSuspensionEnabled(bool isEnabled) {
 void CarField::placeCar(CarState& car, int slot, const Step& s) const {
   const FrameCursor& c = s.cursor;
   car.position = {c.blend(slot, kX), c.blend(slot, kY) * s.elevationScale + kRideLift, c.blend(slot, kZ)};
+  car.trackQuery = engine_->projectCarPosition({car.position.x, (car.position.y - kRideLift) / s.elevationScale, car.position.z});
   // Heading and hill pitch from a few frames either side
   Vec3 travel;
   const auto span = [&](Field f) { return c.at(c.ahead, slot, f, c.at(c.next, slot, f, c.window.at(c.now, slot, f))) - c.at(c.behind, slot, f, c.window.at(c.now, slot, f)); };
   travel = {span(kX), span(kY) * s.elevationScale, span(kZ)};
   if (dot(travel, travel) > 0.002) car.forward = normalize(car.forward + (normalize(travel) - car.forward) * 0.35);
-  Vec3 right = cross({0, 1, 0}, car.forward);
+  const auto normal = engine_->sample(car.trackQuery.distanceAlongTrack).up;
+  Vec3 right = cross({normal.x, normal.y / s.elevationScale, normal.z}, car.forward);
   right = dot(right, right) < 1e-5 ? Vec3{1, 0, 0} : normalize(right);
   car.rig.group->position = car.position;
   car.rig.group->rotation = gfx::fromRotation(gfx::fromBasis(right, normalize(cross(car.forward, right)), car.forward));
@@ -120,43 +122,29 @@ void CarField::readTelemetry(CarState& car, int slot, const Step& s) const {
   car.rig.spinWheels(car.speedKph / 3.6 * s.dt * kWheelSpinPerMetre);
 }
 
-int CarField::nearestTrackIndex(const CarState& car) const {
-  const int n = track_.size();
-  double best = std::numeric_limits<double>::infinity();
-  int index = std::max(0, car.trackIndex);
-  const auto consider = [&](int i) {
-    const double dx = car.position.x - track_.x[size_t(i)], dz = car.position.z - track_.z[size_t(i)];
-    if (dx * dx + dz * dz >= best) return;
-    best = dx * dx + dz * dz;
-    index = i;
-  };
-  // It is almost always close to where it was
-  constexpr int kReach = 24;
-  if (car.trackIndex >= 0) {
-    for (int off = -kReach; off <= kReach; off++) consider(((car.trackIndex + off) % n + n) % n);
-  }
-  if (best <= 900) return index;
-  best = std::numeric_limits<double>::infinity();
-  for (int i = 0; i < n; i++) consider(i);
-  return index;
-}
-
 CarField::Wheels CarField::wheelsOf(CarState& car, const Scenery& scenery) const {
-  car.trackIndex = nearestTrackIndex(car);
-  const double centreX = track_.x[size_t(car.trackIndex)], centreZ = track_.z[size_t(car.trackIndex)];
-  const double half = track_.widthM / 2, kerbInner = half - 1.1, kerbOuter = half + kKerbWidthM + 0.6;
+  const auto f = engine_->sample(car.trackQuery.distanceAlongTrack);
+  const Vec3 lateral{f.right.x, f.right.y, f.right.z};
   Vec3 right = cross({0, 1, 0}, car.forward);
   right = dot(right, right) < 1e-5 ? Vec3{1, 0, 0} : normalize(right);
   Wheels out;
+  car.allWheelsOut = true;
   for (size_t i = 0; i < 4; i++) {
     const WheelCorner& corner = kWheelCorners[i];
-    const double x = car.position.x + (right.x * corner.x + car.forward.x * corner.z) * scale_;
-    const double z = car.position.z + (right.z * corner.x + car.forward.z * corner.z) * scale_;
+    // Use the local road plane over one wheelbase. Visual car scaling must
+    // not change the actual track limits or the suspension's contact points.
+    const Vec3 wheel = right * corner.x + car.forward * corner.z;
+    const double offset = car.trackQuery.lateralOffset + dot(wheel, lateral);
+    const double x = car.position.x + wheel.x, z = car.position.z + wheel.z;
     out.positions[i] = {x, 0, z};
-    out.fromCentre[i] = std::hypot(x - centreX, z - centreZ);
-    if (out.fromCentre[i] > kerbInner && out.fromCentre[i] < kerbOuter) out.kerbHits[i] = std::min(1.0, (out.fromCentre[i] - kerbInner) / 1.4);
+    out.fromCentre[i] = std::abs(offset);
+    out.halfWidth[i] = offset < 0 ? f.leftWidth : f.rightWidth;
+    const double outside = out.fromCentre[i] - out.halfWidth[i];
+    if (outside <= 0) car.allWheelsOut = false;
+    if (outside > 0 && outside < f.kerbWidth)
+      out.kerbHits[i] = 1 - std::abs(2 * outside / f.kerbWidth - 1);
     const TerrainSample ground = scenery.softGroundAt(x, z);
-    if (ground.inBounds) out.roadHeights[i] = ground.deltaY * (out.fromCentre[i] > half - 0.8 ? 1 : 0.35);
+    if (ground.inBounds) out.roadHeights[i] = ground.deltaY * (outside > -0.8 ? 1 : 0.35);
   }
   return out;
 }
@@ -164,9 +152,8 @@ CarField::Wheels CarField::wheelsOf(CarState& car, const Scenery& scenery) const
 void CarField::digIn(const CarState& car, const Wheels& wheels, double latAccel, double wetness, Scenery& scenery) const {
   if (car.speedKph / 3.6 <= 4) return;
   const double slip = std::min(1.0, car.brakePct / 100 * 0.75 + std::abs(latAccel) / 38);
-  const double half = track_.widthM / 2;
   for (size_t i = 0; i < 4; i++) {
-    const double d = wheels.fromCentre[i];
+    const double d = wheels.fromCentre[i], half = wheels.halfWidth[i];
     if (d <= half - 0.65 && !(d > half * 0.48 && slip > 0.42)) continue;
     scenery.imprintWheel({.x = wheels.positions[i].x, .z = wheels.positions[i].z, .radiusM = 2.8, .depthM = 0.048, .loadN = car.pose.normalLoad[i], .slip = slip, .wetness = wetness});
   }
@@ -208,7 +195,8 @@ void CarField::update(const Step& s, Scenery& scenery) {
   for (size_t i = 0; i < cars_.size(); i++) {
     CarState& car = *cars_[i];
     const int slot = int(i) + 1;  // slot 0 holds the frame's own data
-    car.isVisible = std::isfinite(s.cursor.window.at(s.cursor.now, slot, kX));
+    car.isVisible = std::isfinite(s.cursor.blend(slot, kX)) && std::isfinite(s.cursor.blend(slot, kY)) &&
+                    std::isfinite(s.cursor.blend(slot, kZ));
     // Keep every driver's suspension and telemetry live when inspecting a single car.
     car.rig.group->isVisible = car.isVisible && (s.detailDriver < 0 || s.detailDriver == int(i));
     if (!car.isVisible) {

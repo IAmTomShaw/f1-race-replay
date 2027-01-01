@@ -66,9 +66,12 @@
       <button id="load-session-btn" class="btn btn-primary" title="Load real FastF1 3D telemetry">
         Load 3D Replay
       </button>
-      <button id="demo-btn" class="btn btn-ghost" title="Switch to the instant 3D showcase circuit">
-        Demo Track
-      </button>
+      <div class="demo-picker">
+        <button id="demo-btn" class="btn btn-ghost" title="Switch to the instant 3D showcase circuit">Demo Track</button>
+        <select id="circuit-select" aria-label="Simulate a circuit" title="Simulate a circuit" hidden>
+          <option value="" disabled selected>Circuits</option>
+        </select>
+      </div>
     </div>
 
     <div class="status-cluster">

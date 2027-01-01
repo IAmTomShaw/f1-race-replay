@@ -204,7 +204,8 @@ VenueProfile venueProfile(const SessionInfo& session) {
   if (event.ends_with(suffix)) event.resize(event.size() - suffix.size());
 
   std::string id;
-  if (session.isDemo) id = "demo";
+  if (!session.venueId.empty()) id = session.venueId;
+  else if (session.isDemo) id = "demo";
   else if (const auto* byLocation = find(kLocations, normalizeName(session.location))) id = *byLocation;
   else if (const auto* byEvent = find(kEvents, event)) id = *byEvent;
   else if (event == "spanish") id = session.year >= 2026 ? "madrid" : "barcelona";

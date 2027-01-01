@@ -50,7 +50,9 @@ void Scenery::rebuild(const Session& session, const std::vector<Grandstand>& sta
   const std::optional<double> waterLevel = water ? std::optional(kSeaLevel) : std::nullopt;
   const double halfRoad = session.track.widthM / 2;
   lot.sites = addTrackObjects(*group_, session.track, venue_.details.objects, {heightAt, halfRoad + kKerbWidthM + 2, halfRoad + venue_.details.barrier.setback, lot.sites, stands, waterLevel});
-  addCircuitBarriers(*group_, surfaces_, session.track, venue_.details, heightAt, lot.sites, waterLevel);
+  // CSV meshes already have node-specific runoff and walls.
+  if (!session.hasCircuitCSV)
+    addCircuitBarriers(*group_, surfaces_, session.track, venue_.details, heightAt, lot.sites, waterLevel);
   if (!venue_.profile.city.empty()) addBuildings(*group_, lot);
   if (venue_.profile.trees > 0) addTrees(*group_, lot);
   if (venue_.profile.floodlights) addFloodlights(*group_, lot);

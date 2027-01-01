@@ -158,6 +158,30 @@ html, body {
   border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
+.demo-picker {
+  display: flex;
+  align-items: stretch;
+}
+
+.demo-picker:has(select:not([hidden])) button {
+  border-radius: 8px 0 0 8px;
+  padding-inline: 9px;
+}
+
+#circuit-select {
+  width: 26px;
+  color: transparent;
+  appearance: none;
+  cursor: pointer;
+  border: 1px solid var(--panel-border);
+  border-left: 0;
+  border-radius: 0 8px 8px 0;
+  background: rgba(255, 255, 255, 0.12) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='white' stroke-width='1.5'/%3E%3C/svg%3E") center no-repeat;
+}
+
+#circuit-select:hover { background-color: rgba(255, 255, 255, 0.22); }
+#circuit-select option { color: CanvasText; background: Canvas; }
+
 .btn-auth {
   background: rgba(46, 204, 113, 0.16);
   color: #69f0ae;

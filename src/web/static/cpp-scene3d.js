@@ -110,9 +110,28 @@ export class CppScene3D {
     this.labels.cars.forEach(({ element }, i) => element.classList.toggle("selected", i === index));
   }
 
+  buildCircuitReplay(data) {
+    const { num_frames, slots_per_frame, floats_per_slot } = data.meta.buffer_format;
+    const count = num_frames * slots_per_frame * floats_per_slot;
+    const frames = this.module._malloc(count * 4);
+    if (!frames) throw new Error("Cannot allocate circuit replay");
+    try {
+      const result = this._withText(JSON.stringify(data), (pointer) =>
+        this.module._f1_circuit_replay(this.view, pointer, frames, count));
+      if (!result) throw this._error();
+      return {
+        meta: JSON.parse(this.module.UTF8ToString(result)),
+        floats: this.module.HEAPF32.slice(frames / 4, frames / 4 + count),
+      };
+    } finally {
+      this.module._free(frames);
+    }
+  }
+
   loadSessionScene(meta) {
-    this.settings.meta = JSON.stringify(meta);
-    this._withText(this.settings.meta, (pointer) => this._check(this.module._f1_load(this.view, pointer)));
+    const text = JSON.stringify(meta);
+    this._withText(text, (pointer) => this._check(this.module._f1_load(this.view, pointer)));
+    this.settings.meta = text;
     this._rebuildLabels(meta);
     this.selectDriver(Math.min(this.settings.selected, Math.max(0, meta.drivers.length - 1)));
   }

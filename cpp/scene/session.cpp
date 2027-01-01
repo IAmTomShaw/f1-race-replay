@@ -67,7 +67,65 @@ SessionInfo parseInfo(const json& meta, const json& info) {
   out.year = get(info, "year", 0);
   out.round = get(info, "round", 0);
   out.isDemo = get(meta, "is_demo", false);
+  out.venueId = get(info, "venue_id", std::string());
   return out;
+}
+
+// Use the measured path for a recording. CSV coordinates have a different origin
+// and orientation, so substituting a same-name layout would move cars off the road.
+std::shared_ptr<const track::TrackEngine> recordedCircuit(const Session& s) {
+  const auto& source = s.track;
+  track::TrackDefinition d;
+  d.name = s.circuitName;
+  const auto details = circuitDetails(venueProfile(s.info).id);
+  const auto runoff = details.runoff == "gravel" ? track::SurfaceType::Gravel :
+                      details.runoff == "red-blue" ? track::SurfaceType::Tarmac : track::SurfaceType::Grass;
+  // Recorded laps can extend past the line and then double back when the
+  // server closes the loop. Keep the timing origin, skip repeated positions
+  // and remove reversals sharper than 120 degrees between adjacent samples.
+  std::vector<int> sourceIndices;
+  const auto position = [&](int i) { return track::Vec3{source.x[i], source.y[i], source.z[i]}; };
+  const auto reverses = [](track::Vec3 a, track::Vec3 b, track::Vec3 c) {
+    const auto u = b - a, v = c - b;
+    return u.dot(v) < -0.5 * u.length() * v.length();
+  };
+  for (int i = 0; i < source.size(); ++i) {
+    const auto p = position(i);
+    while (sourceIndices.size() >= 2 &&
+           reverses(position(sourceIndices[sourceIndices.size() - 2]), position(sourceIndices.back()), p))
+      sourceIndices.pop_back();
+    if (sourceIndices.empty() || (p - position(sourceIndices.back())).length() >= 1e-5) sourceIndices.push_back(i);
+  }
+  while (sourceIndices.size() > 3) {
+    const auto end = position(sourceIndices.back());
+    if ((end - position(0)).length() >= 1e-5 && !reverses(end, position(0), position(sourceIndices[1])) &&
+        !reverses(position(sourceIndices[sourceIndices.size() - 2]), end, position(0))) break;
+    sourceIndices.pop_back();
+  }
+  for (int i : sourceIndices)
+    d.nodes.push_back({position(i), 0, source.widthM / 2, source.widthM / 2, kKerbWidthM,
+                       std::max(0.0, details.barrier.setback - kKerbWidthM), runoff});
+  if (d.nodes.size() < 3) throw std::invalid_argument("Too few distinct track points");
+  if (d.nodes.size() == 3) {
+    auto midpoint = d.nodes.back();
+    midpoint.position = (midpoint.position + d.nodes.front().position) * 0.5;
+    d.nodes.push_back(midpoint);
+  }
+  auto engine = std::make_shared<track::TrackEngine>(std::move(d));
+  const auto boundary = [&](int i) {
+    auto it = std::lower_bound(sourceIndices.begin(), sourceIndices.end(), i);
+    if (it != sourceIndices.begin() && it != sourceIndices.end() &&
+        (position(i) - position(*(it - 1))).length() < 1e-5) --it;
+    return it == sourceIndices.end() ? engine->definition().totalLength : engine->nodeDistance(it - sourceIndices.begin());
+  };
+  std::vector<track::Range> zones;
+  for (const auto& zone : s.drsZones) {
+    if (zone.start < 0 || zone.start >= source.size() || zone.end < zone.start) continue;
+    const double from = boundary(zone.start), to = boundary(std::min(zone.end, source.size() - 1) + 1);
+    if (from < to) zones.push_back({from, to});
+  }
+  engine->setDrsZones(std::move(zones));
+  return engine;
 }
 
 void parseTimelines(const json& meta, Session& s) {
@@ -118,6 +176,13 @@ Session parseSession(const json& meta) {
   const json& b = t.at("bounds");
   s.bounds = {b.at("min_x"), b.at("max_x"), b.at("min_y"), b.at("max_y"), b.at("min_z"), b.at("max_z")};
   for (const json& zone : list(t, "drs_zones")) s.drsZones.push_back({get(zone, "start_idx", 0), get(zone, "end_idx", 0)});
+  s.hasCircuitCSV = t.contains("csv");
+  if (s.hasCircuitCSV) {
+    std::istringstream csv(t.at("csv").get<std::string>());
+    s.engine = std::make_shared<track::TrackEngine>(track::readTrackCSV(csv));
+  } else {
+    s.engine = recordedCircuit(s);
+  }
   parseTimelines(meta, s);
   return s;
 }

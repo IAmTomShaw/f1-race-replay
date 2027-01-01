@@ -12,6 +12,9 @@ json listOf(Vec3 v) { return {v.x, v.y, v.z}; }
 
 json describeCar(const CarState& car) {
   return {{"code", car.driver.code}, {"visible", car.isVisible}, {"pos", listOf(car.position)}, {"forward", listOf(car.forward)},
+          {"trackDistance", car.trackQuery.distanceAlongTrack}, {"lateralOffset", car.trackQuery.lateralOffset},
+          {"surface", track::surfaceName(car.trackQuery.surfaceType)}, {"sector", car.trackQuery.sectorIndex},
+          {"allWheelsOut", car.allWheelsOut}, {"inDRSZone", car.trackQuery.inDRSZone}, {"inPitLaneZone", car.trackQuery.inPitLaneZone},
           {"place", car.racePosition}, {"speedKph", car.speedKph}, {"brakePct", car.brakePct}, {"scale", car.rig.group->scale.x},
           {"heave", car.pose.chassisHeave}, {"pitch", car.pose.chassisPitch}, {"roll", car.pose.chassisRoll},
           {"steer", car.pose.steerAngle}, {"spin", car.rig.wheelSpin()}, {"compression", car.pose.compression},

@@ -17,6 +17,7 @@ struct ServerStatus {
   SignIn signIn;
   int season = 0;
   std::vector<int> years;
+  std::vector<std::string> circuits;
 };
 
 struct RaceEvent {
@@ -28,6 +29,7 @@ struct RaceEvent {
 struct RaceChoice {
   int year = 0, round = 0;  // round 0 is the demo
   std::string sessionType = "R";
+  std::string circuit;
 };
 
 struct LoadedReplay {

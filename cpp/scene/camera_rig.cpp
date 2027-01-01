@@ -12,12 +12,14 @@ void CameraRig::setMode(CameraMode mode, double circuitSpan) {
   camera.fovY = mode == CameraMode::Detail ? 42 : 52;
   controls.isEnabled = isFree();
   if (mode != CameraMode::Top) return;
-  controls.target = {};
-  camera.position = {0, circuitSpan * 1.05, 0.1};
+  controls.target = circuitCenter_;
+  camera.position = circuitCenter_ + Vec3{0, circuitSpan * 1.32, 0.1};
   controls.update();
 }
 
 void CameraRig::frameCircuit(Vec3 target, double span) {
+  circuitCenter_ = target;
+  if (mode_ == CameraMode::Top) return setMode(mode_, span);
   const double away = span * std::max(1.0, 1.85 / camera.aspect);
   controls.target = target;
   camera.position = {target.x, away * 0.62, target.z + away * 0.72};

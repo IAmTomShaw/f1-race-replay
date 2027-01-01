@@ -1,5 +1,9 @@
 # The 3D replay in C++
 
+The standalone [C++17 track engine](track_engine/README.md) includes 40 circuit CSVs,
+two built-in presets, physics queries and a renderer-independent mesh generator.
+Build it directly with `g++ -std=c++17 cpp/track_engine/demo.cpp -o track_demo` from the repository root.
+
 One C++20 code base gives three results:
 
 | Result | What it is |
@@ -25,6 +29,7 @@ The Python server still downloads and prepares the race data. Both the page and 
 | Address | Drawing | Calculations |
 | --- | --- | --- |
 | `/` | C++ | C++ |
+| `/?circuit=monaco` | C++ | Circuit simulation from the Monaco CSV |
 | `/?car=LEC` | C++ with the demo in Car Detail view | C++ |
 | `/?renderer=three` | Three.js | JavaScript |
 | `/?renderer=three&maths=cpp` | Three.js | C++ |

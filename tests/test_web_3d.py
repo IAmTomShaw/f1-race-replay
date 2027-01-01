@@ -204,6 +204,21 @@ def test_web_server_serves_demo_and_threejs_assets():
         assert parsed["session_key"] == "demo"
         assert len(parsed["drivers"]) == 20
 
+        conn.request("GET", "/api/circuits/suzuka")
+        circuit = conn.getresponse()
+        assert circuit.status == 200
+        payload = json.loads(circuit.read())
+        assert payload["id"] == "suzuka"
+        assert "name,Suzuka" in payload["csv"]
+        assert "track" not in payload["meta"]
+        assert payload["meta"]["drivers"] == parsed["drivers"]
+        assert "track" in state.get_demo()[0]
+        for invalid in ("unknown", "../LICENSE.md", "%2e%2e%2fmonaco"):
+            conn.request("GET", f"/api/circuits/{invalid}")
+            denied = conn.getresponse()
+            assert denied.status == 404
+            denied.read()
+
         conn.request("GET", "/static/vendor/three/three.module.js")
         resp2 = conn.getresponse()
         assert resp2.status == 200

@@ -4,13 +4,15 @@
 
 namespace f1 {
 
-/** The road itself: asphalt, kerbs, embankment, start gantry and DRS strips. */
+/** Prepare per-material CPU buffers without requiring a graphics context. */
+std::map<track::SurfaceType, gfx::Geometry> trackGeometry(const track::TrackMesh& mesh, double scale, double lap);
+
+/** The road, raised kerbs, start gantry and DRS strips. */
 class TrackMesh {
  public:
   TrackMesh(gfx::Node& parent, SurfaceLibrary& surfaces);
 
-  /** @param groundLevel height of the land at a place, for the foot of the embankment */
-  void rebuild(const Session& session, double elevationScale, const std::function<double(double, double)>& groundLevel);
+  void rebuild(const Session& session, double elevationScale);
   /** Wet asphalt is darker and shinier, and water fills the gaps between its stones. */
   void setWetness(double wetness);
   void setDrsVisible(bool isVisible) { drs_->isVisible = isVisible; }
@@ -19,8 +21,10 @@ class TrackMesh {
   gfx::MirrorPlane roadPlane(Vec3 focus) const;
 
  private:
-  void addStart(const std::vector<Vec3>& centre, double widthM);
-  void addDrsZones(const Session& session, const std::vector<Vec3>& leftEdge);
+  void addStart(const track::TrackSample& start);
+  void addDrsZones();
+  std::shared_ptr<const track::TrackEngine> engine_;
+  double elevationScale_ = 1;
 
   gfx::NodePtr group_, drs_, road_;
   SurfaceLibrary& surfaces_;

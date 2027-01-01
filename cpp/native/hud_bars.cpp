@@ -140,6 +140,21 @@ void Hud::drawPickers(App& app) {
   if (ImGui::Button("Demo Track")) app.loadDemo();
   mark("demo");
   ImGui::SetItemTooltip("Switch to the instant 3D showcase circuit");
+  if (!picker.circuits.empty()) {
+    ImGui::SameLine(0, 2);
+    if (ImGui::ArrowButton("##circuits", ImGuiDir_Down)) ImGui::OpenPopup("Circuit simulations");
+    mark("circuits");
+    ImGui::SetItemTooltip("Simulate a circuit");
+    ImGui::SetNextWindowSizeConstraints({170, 0}, {350, 360});
+    if (ImGui::BeginPopup("Circuit simulations")) {
+      for (const auto& id : picker.circuits) {
+        std::string label = id;
+        std::replace(label.begin(), label.end(), '_', ' ');
+        if (ImGui::Selectable(label.c_str())) app.loadCircuit(id);
+      }
+      ImGui::EndPopup();
+    }
+  }
   ImGui::EndDisabled();
 }
 

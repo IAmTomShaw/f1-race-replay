@@ -21,6 +21,7 @@ bool isReady(const std::future<T>& future) {
 }
 
 std::string titleOf(const LoadedReplay& loaded) {
+  if (loaded.session.hasCircuitCSV) return loaded.session.circuitName + " • Simulation";
   if (loaded.isDemo) return "Interactive 3D Showcase";
   const Session& s = loaded.session;
   return std::to_string(s.info.year) + " " + (loaded.scenario ? loaded.scenario->name : s.info.eventName) + " • " + s.label + " (" + s.date + ")";
@@ -105,6 +106,7 @@ void App::collectAnswers() {
       const ServerStatus status = status_.get();
       account = status.signIn;
       picker.years = status.years;
+      picker.circuits = status.circuits;
       const bool hasSeason = std::find(status.years.begin(), status.years.end(), status.season) != status.years.end();
       chooseYear(hasSeason ? status.season : status.years.front());
     } catch (const std::exception& error) {

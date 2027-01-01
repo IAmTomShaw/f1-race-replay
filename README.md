@@ -145,7 +145,15 @@ The 3D view combines telemetry-derived track geometry with stylized surroundings
 
 Each venue has trackside structures, marshal shelters, and walls or guardrails with catch fencing. For the venue references and placement details, see [Trackside references](./docs/TrackScenery.md).
 
-Choose **Demo Track** for the instant showcase.
+Choose **Demo Track** for the instant showcase. In the C++ web and desktop views, use the
+arrow next to **Demo Track** to simulate a field of 20 cars on any of the
+[40 circuit layouts](cpp/track_engine/tracks/). You can also open
+[Monza](http://127.0.0.1:8765/?circuit=monza) or [Suzuka](http://127.0.0.1:8765/?circuit=suzuka)
+directly when the local web server runs on its default port.
+
+The simulations use a curvature-based speed profile, scripted weather and a safety car.
+**Load 3D Replay** still uses recorded FastF1 positions, elevations and DRS markers.
+See the [track engine guide](cpp/track_engine/README.md) for data accuracy and how to add a CSV.
 
 The 3D view and its calculations are written in C++ (see [cpp/README.md](./cpp/README.md)) and run in the browser as WebAssembly. The compiled files are part of the project, so there is nothing to build. The earlier Three.js version is still there: open `http://127.0.0.1:8765/?renderer=three`.
 

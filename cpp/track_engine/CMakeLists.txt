@@ -1,0 +1,18 @@
+cmake_minimum_required(VERSION 3.14)
+project(f1_track_engine LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+add_library(track_engine INTERFACE)
+target_include_directories(track_engine INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_features(track_engine INTERFACE cxx_std_17)
+add_executable(track_demo demo.cpp)
+target_link_libraries(track_demo PRIVATE track_engine)
+
+enable_testing()
+add_executable(track_engine_test ../tests/track_engine_test.cpp)
+target_link_libraries(track_engine_test PRIVATE track_engine)
+file(GLOB CIRCUITS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tracks/*.csv")
+add_test(NAME track_engine COMMAND track_engine_test ${CIRCUITS})
+add_test(NAME track_demo COMMAND track_demo)

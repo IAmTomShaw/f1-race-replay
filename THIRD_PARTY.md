@@ -12,6 +12,12 @@
 
 SDL and libcurl are used as installed on the computer and are not part of this project.
 
+## Track engine circuit data
+
+The [circuit CSVs](cpp/track_engine/tracks) use outlines from Tomislav Bacinger's
+[f1-circuits](https://github.com/bacinger/f1-circuits) under the [MIT license](cpp/track_engine/tracks/LICENSE.md).
+The [track engine guide](cpp/track_engine/README.md) describes the coordinate conversion and simulated road properties.
+
 ## Sound recordings
 
 The loops in `src/web/static/sounds` are made from these recordings on [Freesound](https://freesound.org) by `tools/sound/build_loops.py`. All of them are published under [Creative Commons Zero](https://creativecommons.org/publicdomain/zero/1.0/) (public domain), so no credit is required; it is given with thanks.

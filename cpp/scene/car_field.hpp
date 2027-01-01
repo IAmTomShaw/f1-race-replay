@@ -22,7 +22,8 @@ struct CarState {
   Vec3 previousPosition, previousForward{0, 0, 1};
   double previousSpeedMs = 0;
   bool hasPrevious = false;
-  int trackIndex = -1;
+  track::TrackQueryResult trackQuery{};
+  bool allWheelsOut = false;
 };
 
 /** Which frames of the replay buffer to blend. */
@@ -65,20 +66,19 @@ class CarField {
  private:
   struct Wheels {
     std::array<Vec3, 4> positions;
-    std::array<double, 4> fromCentre{}, roadHeights{}, kerbHits{};
+    std::array<double, 4> fromCentre{}, halfWidth{}, roadHeights{}, kerbHits{};
   };
   void placeCar(CarState& car, int slot, const Step& step) const;
   void readTelemetry(CarState& car, int slot, const Step& step) const;
   Wheels wheelsOf(CarState& car, const Scenery& scenery) const;
   void workSuspension(CarState& car, int index, int slot, const Step& step, Scenery& scenery);
   void digIn(const CarState& car, const Wheels& wheels, double latAccel, double wetness, Scenery& scenery) const;
-  int nearestTrackIndex(const CarState& car) const;
   gfx::NodePtr makeContactShadow() const;
 
   gfx::NodePtr group_;
   CarFleet fleet_;
   std::vector<std::unique_ptr<CarState>> cars_;
-  Track track_;
+  std::shared_ptr<const track::TrackEngine> engine_;
   gfx::GeometryPtr shadowShape_;
   gfx::TexturePtr shadowMap_;
   double scale_ = 2.2, clock_ = 0;

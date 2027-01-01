@@ -1,4 +1,5 @@
 #pragma once
+#include <memory>
 #include <nlohmann/json_fwd.hpp>
 #include <span>
 
@@ -6,6 +7,7 @@
 #include "track.hpp"
 #include "venues.hpp"
 #include "weather.hpp"
+#include "../track_engine/track_engine.hpp"
 
 namespace f1 {
 
@@ -48,6 +50,8 @@ struct Session {
   BufferFormat format;
   std::vector<Driver> drivers;
   Track track;
+  std::shared_ptr<const track::TrackEngine> engine;
+  bool hasCircuitCSV = false;
   Bounds bounds;
   std::vector<IndexRange> drsZones;
   std::vector<TrackStatus> statuses;

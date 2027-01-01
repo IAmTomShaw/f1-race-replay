@@ -74,6 +74,7 @@ class PitWall3DApp {
     this.elSession = document.getElementById("session-select");
     this.elLoadBtn = document.getElementById("load-session-btn");
     this.elDemoBtn = document.getElementById("demo-btn");
+    this.elCircuit = document.getElementById("circuit-select");
     this.elFlagPill = document.getElementById("flag-pill");
     this.elLapCounter = document.getElementById("lap-counter");
     this.elRaceClock = document.getElementById("race-clock");
@@ -144,6 +145,11 @@ class PitWall3DApp {
 
     this.elLoadBtn.addEventListener("click", () => this._loadSelectedSession());
     this.elDemoBtn.addEventListener("click", () => this._loadReplay());
+    this.elCircuit.addEventListener("change", () => {
+      const circuit = this.elCircuit.value;
+      this.elCircuit.value = "";
+      if (circuit) this._loadReplay({ circuit });
+    });
 
     // Camera buttons
     document.getElementById("camera-buttons").addEventListener("click", (e) => {
@@ -305,13 +311,21 @@ class PitWall3DApp {
   async _init() {
     requestAnimationFrame((t) => this._tick(t));
 
-    const demoPromise = this._loadReplay({ initial: true });
+    const circuit = this.scene3d.buildCircuitReplay && new URLSearchParams(location.search).get("circuit");
+    const demoPromise = this._loadReplay({ initial: true, circuit });
 
     const statusPromise = (async () => {
       try {
         const res = await fetch("/api/status");
         const status = await res.json();
         this._updateAuthUi(status.auth);
+        if (this.scene3d.buildCircuitReplay && status.circuits?.length) {
+          for (const id of status.circuits) {
+            const label = id.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
+            this.elCircuit.add(new Option(label, id));
+          }
+          this.elCircuit.hidden = false;
+        }
 
         // Default to the season the server reports, not a hard-coded year
         const currentSeason = status.current_season ?? new Date().getFullYear();
@@ -406,12 +420,20 @@ class PitWall3DApp {
     return this._loadReplay({ year, round, sessionType });
   }
 
-  async _loadReplay({ year, round, sessionType = "R", initial = false } = {}) {
+  async _loadReplay({ year, round, sessionType = "R", initial = false, circuit } = {}) {
     const scenario = scenarioForSession(year, round, sessionType);
     this.elLoadBtn.disabled = true;
     this.elDemoBtn.disabled = true;
+    this.elCircuit.disabled = true;
 
     try {
+      if (circuit) {
+        const response = await fetch(`/api/circuits/${encodeURIComponent(circuit)}`);
+        if (!response.ok) throw new Error("Circuit unavailable");
+        const { meta, floats } = this.scene3d.buildCircuitReplay(await response.json());
+        this._activateSession(meta, floats, null);
+        return;
+      }
       let resource = "/api/demo";
       if (round) {
         const name = scenario?.name ?? `${year} Round ${round} (${sessionType === "S" ? "Sprint" : "Race"})`;
@@ -441,6 +463,7 @@ class PitWall3DApp {
       this.elLoadingOverlay.classList.add("hidden");
       this.elLoadBtn.disabled = false;
       this.elDemoBtn.disabled = false;
+      this.elCircuit.disabled = false;
     }
   }
 
@@ -467,6 +490,8 @@ class PitWall3DApp {
   }
 
   _activateSession(meta, floats, scenario) {
+    // A rejected circuit must leave the old scene paired with its own frames.
+    this.scene3d.loadSessionScene(meta);
     this.meta = meta;
     this.floats = floats;
     this.frameIndex = scenario ? firstFrameAtLap(floats, meta.buffer_format, scenario.lap) : 0;
@@ -475,7 +500,7 @@ class PitWall3DApp {
     this.sparkHistory = [];
 
     const info = meta.session_info;
-    const subtitle = meta.is_demo
+    const subtitle = info.venue_id ? `${info.circuit_name} • Simulation` : meta.is_demo
       ? "Interactive 3D Showcase"
       : `${info.year} ${scenario?.name ?? info.event_name} • ${info.session_label} (${info.date})`;
     this.elSubtitle.textContent = subtitle;
@@ -488,7 +513,6 @@ class PitWall3DApp {
     this._buildTimelineMarkers(meta);
 
     if (scenario) this._setCameraMode("orbit");
-    this.scene3d.loadSessionScene(meta);
     const detailCode = meta.is_demo && !scenario ? new URLSearchParams(location.search).get("car")?.toUpperCase() : null;
     const code = scenario?.driver ?? detailCode;
     const driverIndex = code ? meta.drivers.findIndex((driver) => driver.code === code) : 0;

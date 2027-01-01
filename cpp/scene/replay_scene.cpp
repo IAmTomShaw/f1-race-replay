@@ -72,12 +72,15 @@ void ReplayScene::load(const Session& session) {
   rebuildTrack();
   const double cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
   weather_.layoutForCircuit(cx, cz, circuitSpan_);
-  cameras_.frameCircuit({cx, b.maxY * elevationScale_ * 0.3, cz}, circuitSpan_);
+  // The CSV origin is the timing line. Tall north-south layouts need extra
+  // room on the near side of the tilted orbit view.
+  const double framing = session.hasCircuitCSV ? std::max(circuitSpan_, 1.34 * (b.maxZ - b.minZ)) : circuitSpan_;
+  cameras_.frameCircuit({cx, b.maxY * elevationScale_ * 0.3, cz}, framing);
 }
 
 void ReplayScene::rebuildTrack() {
   if (!session_) return;
-  track_.rebuild(*session_, elevationScale_, [this](double x, double z) { return scenery_.groundLevel(x, z); });
+  track_.rebuild(*session_, elevationScale_);
   std::vector<effects::MirrorSurface> mirrors{{
       track_.road(), [this] { return lerp(kDryRoadShine, kWetRoadShine, atmosphere().wetness); },
       [this] { return track_.roadPlane(focus()); }}};
@@ -292,6 +295,9 @@ void ReplayScene::update(const FrameWindow& window, double frameIndex, double dt
   if (car) growTrail(*car);
   const CameraSubject subject = car ? CameraSubject{car->position, car->forward, carScale_, car->pose.chassisHeave, car->pose.chassisPitch} : CameraSubject{};
   cameras_.update(car ? &subject : nullptr, dt);
+  // At kilometre distances a fixed half-metre near plane cannot distinguish
+  // the road from the ground underneath it in the depth buffer.
+  cameras_.camera.near = cameras_.isFree() ? clamp((cameras_.camera.position.y - session_->bounds.maxY * elevationScale_) * 0.02, 0.5, 50) : 0.5;
   light(dt);
   const Atmosphere& a = atmosphere();
   trackside_.update(dt, {a.windX, 0, a.windZ}, a.windStrength, cameras_.camera.position);

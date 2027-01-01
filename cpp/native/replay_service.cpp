@@ -1,4 +1,5 @@
 #include "replay_service.hpp"
+#include "circuit_replay.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -79,6 +80,7 @@ std::future<ServerStatus> ReplayService::status() {
     status.signIn = {auth.value("signed_in", false) || !auth.value("needs_sign_in", false), textOf(auth, "description")};
     status.season = body.at("current_season").get<int>();
     status.years = body.value("years", std::vector<int>{status.season});
+    status.circuits = body.value("circuits", std::vector<std::string>{});
     if (status.years.empty()) status.years = {status.season};
     return status;
   });
@@ -99,6 +101,19 @@ std::future<LoadedReplay> ReplayService::load(const RaceChoice& choice) {
 }
 
 LoadedReplay ReplayService::download(const RaceChoice& choice) {
+  if (!choice.circuit.empty()) {
+    if (!std::all_of(choice.circuit.begin(), choice.circuit.end(), [](unsigned char c) {
+          return std::isalnum(c) || c == '_' || c == '-';
+        })) throw std::invalid_argument("Invalid circuit name");
+    auto data = answerOf(http_.get("/api/circuits/" + choice.circuit), "Could not load circuit");
+    auto& meta = data.at("meta");
+    const auto& format = meta.at("buffer_format");
+    const int rows = format.at("num_frames"), slots = format.at("slots_per_frame");
+    if (rows <= 0 || rows > 100000 || slots < 2 || slots > 100) throw std::invalid_argument("Invalid demo format");
+    std::vector<float> frames(size_t(rows) * slots * 8);
+    buildCircuitReplay(meta, data.at("csv"), choice.circuit, frames);
+    return {parseSession(meta), std::move(frames), std::nullopt, true};
+  }
   const bool isDemo = choice.round == 0;
   const std::string resource = isDemo ? "/api/demo" : "/api/sessions/" + waitForSession(choice);
   if (!isDemo) report("Downloading 3D track & Float32 telemetry...", 95);

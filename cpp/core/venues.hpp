@@ -31,6 +31,7 @@ struct SessionInfo {
   std::string location, eventName, sessionType, sessionTitle;
   int year = 0, round = 0;
   bool isDemo = false;
+  std::string venueId;  // Explicit layout selected for a simulated circuit
 };
 
 VenueProfile venueProfile(const SessionInfo& session);

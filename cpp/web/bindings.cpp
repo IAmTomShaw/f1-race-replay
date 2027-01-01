@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 
 #include "scene_report.hpp"
+#include "circuit_replay.hpp"
 
 using nlohmann::json;
 
@@ -102,6 +103,18 @@ F1_EXPORT bool f1_load(View* view, const char* meta) {
     view->format = session.format;
     view->scene->load(session);
   });
+}
+
+// The caller owns the frame allocation and copies it before releasing it.
+F1_EXPORT const char* f1_circuit_replay(View* view, const char* input, float* frames, int count) {
+  const bool ok = attempt([&] {
+    auto data = json::parse(input);
+    if (!frames || count <= 0) throw std::invalid_argument("Missing circuit replay storage");
+    auto& meta = data.at("meta");
+    buildCircuitReplay(meta, data.at("csv"), data.at("id"), {frames, size_t(count)});
+    view->text = meta.dump();
+  });
+  return ok ? view->text.c_str() : nullptr;
 }
 
 /** An empty string means that there is no weather data. */

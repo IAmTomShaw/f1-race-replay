@@ -334,6 +334,11 @@ void checkDialogs(Desk& desk) {
   desk.run(0.1);
   desk.click("problem ok");
   check("problem dialog", desk.app.problem.empty());
+  desk.app.loadCircuit("suzuka");
+  check("CSV simulation", desk.waitFor([&] { return !desk.app.isLoading(); }, 20) &&
+        desk.app.scene().venueId() == "suzuka" && desk.app.replay()->session.hasCircuitCSV);
+  desk.run(0.25);
+  check("CSV car follows track", desk.app.scene().cars().front()->trackQuery.surfaceType == track::SurfaceType::Tarmac);
   desk.click("demo");
   check("demo button", desk.waitFor([&] { return !desk.app.isLoading(); }, 20) && desk.app.title == "Interactive 3D Showcase");
 }

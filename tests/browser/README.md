@@ -10,6 +10,7 @@ These open the web replay in Chrome and check it like a person would. They are n
 | --- | --- |
 | `layers.cjs` | Every switch in the display panel changes the picture |
 | `controls.cjs` | Cameras, playback, timeline, sliders, mouse |
+| `circuits.cjs --all` | Load every CSV, check the cars and safety car, then return to the original demo. Omit `--all` to check five layouts. |
 | `effects.cjs` | Weather, sound, safety car, suspension, ground, lost graphics context |
 | `fallback.cjs` | The page still works without 3D |
 | `maths.cjs` | C++ and JavaScript calculations give the same picture, and the page copes without the C++ ones |

@@ -11,6 +11,7 @@ namespace f1::native {
 /** What the pickers in the top bar show. */
 struct RacePicker {
   std::vector<int> years;
+  std::vector<std::string> circuits;
   std::vector<RaceEvent> events;
   std::string note = "Loading schedule...";  // instead of events
   int year = 0, round = 0;
@@ -52,6 +53,7 @@ class App {
   void chooseYear(int year);
   void loadChosen();
   void loadDemo() { load({}); }
+  void loadCircuit(const std::string& id) { load({.circuit = id}); }
   void signIn(const std::string& username, const std::string& password);
 
   ReplayScene& scene() { return scene_; }

@@ -27,6 +27,16 @@ from src.lib.season import get_season
 from src.web.data_builder import build_demo_session_payload, build_web_session_payload
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+CIRCUIT_DIR = Path(__file__).resolve().parents[2] / "cpp" / "track_engine" / "tracks"
+
+
+def circuit_files() -> dict[str, Path]:
+    """Only expose local circuit definitions, never a path supplied by an HTTP client."""
+    return {
+        path.stem: path for path in sorted(CIRCUIT_DIR.glob("*.csv"))
+        if path.is_file() and not path.is_symlink() and path.stem.isascii()
+        and path.stem.replace("_", "").replace("-", "").isalnum()
+    }
 
 mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("application/javascript", ".mjs")
@@ -255,6 +265,7 @@ def make_handler(state: ReplayWebState):
                     "current_season": current_season,
                     "years": list(range(current_season, 2017, -1)),
                     "precomputed_files": _list_precomputed_files(),
+                    "circuits": list(circuit_files()),
                 })
                 return
 
@@ -266,6 +277,18 @@ def make_handler(state: ReplayWebState):
                     self._send_json({"year": year, "events": weekends})
                 except Exception as exc:
                     self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                return
+
+            if path.startswith("/api/circuits/"):
+                circuit_id = path[len("/api/circuits/"):]
+                source = circuit_files().get(circuit_id)
+                if source is None:
+                    self._send_json({"error": "Unknown circuit"}, status=HTTPStatus.NOT_FOUND)
+                    return
+                demo, _ = state.get_demo()
+                # Both C++ clients build the geometry and packed frames locally.
+                meta = {k: v for k, v in demo.items() if k != "track"}
+                self._send_json({"meta": meta, "id": circuit_id, "csv": source.read_text(encoding="utf-8-sig")})
                 return
 
             if path == "/api/demo/meta.json":
