@@ -22,3 +22,6 @@ still_frame.png
 .DS_Store
 .idea/
 .vscode/
+
+# C++ build folders
+cpp/build*/

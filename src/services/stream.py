@@ -17,6 +17,7 @@ SLOW_KEYS = (
 )
 _SLOW_PREFIX = b'{"slow_only": true'
 _MAX_EMIT_HZ = 30.0
+_RECONNECT_DELAY_S = 2.0
 
 
 class _ClientChannel:
@@ -168,30 +169,39 @@ class TelemetryStreamClient(QThread):
     self.socket = None
     self.connected = False
     self.running = False
-      
+    self._stop_event = threading.Event()
+
   def run(self):
-    # Main thread loop - connects to server and receives data.
+    # Main thread loop - connects to server and receives data. Every way out of a
+    # connection (failed connect, reset, clean close) goes through _disconnect() and
+    # the reconnect delay, so a dead socket is never read in a tight loop.
     self.running = True
-    
+    self._stop_event.clear()
+
     while self.running:
       try:
         self._connect_to_server()
         self._receive_data()
       except Exception as e:
-        self.error_occurred.emit(f"Connection error: {str(e)}")
-        if self.socket:
-          self.socket.close()
-        self.connected = False
-        self.connection_status.emit("Disconnected")
-        
-        # Wait before attempting to reconnect
-        self.sleep(2)
-              
+        if self.running:
+          self.error_occurred.emit(f"Connection error: {str(e)}")
+      finally:
+        self._disconnect()
+
+      # Wait before attempting to reconnect; stop() cuts the wait short
+      self._stop_event.wait(_RECONNECT_DELAY_S)
+
+  def _disconnect(self):
+    # Close the current socket and report the disconnect while still running.
+    sock, self.socket = self.socket, None
+    self.connected = False
+    if sock is not None:
+      sock.close()
+    if self.running:
+      self.connection_status.emit("Disconnected")
+
   def _connect_to_server(self):
     # Establish connection to the telemetry stream server.
-    if self.connected:
-      return
-        
     self.connection_status.emit("Connecting...")
     self.socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     self.socket.settimeout(5.0)  # 5 second timeout
@@ -264,5 +274,7 @@ class TelemetryStreamClient(QThread):
     # Stop the client thread.
     self.running = False
     self.connected = False
-    if self.socket:
-      self.socket.close()
+    self._stop_event.set()
+    sock = self.socket
+    if sock is not None:
+      sock.close()

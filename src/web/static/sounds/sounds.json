@@ -1,0 +1,37 @@
+{
+  "f1": [
+    {
+      "file": "f1-low.wav",
+      "hz": 265
+    },
+    {
+      "file": "f1-mid.wav",
+      "hz": 358
+    },
+    {
+      "file": "f1-high.wav",
+      "hz": 437
+    },
+    {
+      "file": "f1-close.wav",
+      "hz": 560
+    }
+  ],
+  "safetyCar": [
+    {
+      "file": "safety-idle.wav",
+      "hz": 57
+    },
+    {
+      "file": "safety-pull.wav",
+      "hz": 380
+    }
+  ],
+  "ambience": {
+    "wind": "wind.wav",
+    "rain": "rain.wav",
+    "crowd": "crowd.wav",
+    "cheer": "cheer.wav",
+    "rotor": "rotor.wav"
+  }
+}

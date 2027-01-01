@@ -128,6 +128,50 @@ pip install --upgrade fastf1
 
 ## Usage
 
+### 3D web replay track scenarios
+
+Run `python main.py --web`, choose any **Year**, **Grand Prix** and **Session**, and select **Load 3D Replay**. The web replay includes scenery profiles for all 32 venues listed in the FastF1 calendars from 2018 through 2026. Scenery follows the venue across seasons and Sprint sessions. The first load may download session data.
+
+Four 2024 races automatically open at a featured starting lap with a selected driver when you load them from the calendar. Other sessions open at the start.
+
+| Scenario | Starting point |
+| --- | --- |
+| Monaco street circuit | Lap 1 with Charles Leclerc |
+| Monza high-speed finish | Lap 47 with Charles Leclerc |
+| Interlagos wet-weather race | Lap 29 with Max Verstappen |
+| Bahrain desert night race | Lap 1 with Max Verstappen |
+
+The 3D view combines telemetry-derived track geometry with stylized surroundings inspired by each venue. Featured race views open in **Orbit 3D**. Use the restart control to watch from the beginning.
+
+Each venue has trackside structures, marshal shelters, and walls or guardrails with catch fencing. For the venue references and placement details, see [Trackside references](./docs/TrackScenery.md).
+
+Choose **Demo Track** for the instant showcase. In the C++ web and desktop views, use the
+arrow next to **Demo Track** to simulate a field of 20 cars on any of the
+[40 circuit layouts](cpp/track_engine/tracks/). You can also open
+[Monza](http://127.0.0.1:8765/?circuit=monza) or [Suzuka](http://127.0.0.1:8765/?circuit=suzuka)
+directly when the local web server runs on its default port.
+
+The simulations use a curvature-based speed profile, scripted weather and a safety car.
+**Load 3D Replay** still uses recorded FastF1 positions, elevations and DRS markers.
+See the [track engine guide](cpp/track_engine/README.md) for data accuracy and how to add a CSV.
+
+The 3D view and its calculations are written in C++ (see [cpp/README.md](./cpp/README.md)) and run in the browser as WebAssembly. The compiled files are part of the project, so there is nothing to build. The earlier Three.js version is still there: open `http://127.0.0.1:8765/?renderer=three`.
+
+#### Desktop app
+
+The same replay also runs in its own window, without a browser, on macOS and Linux. Build it once, then start it:
+
+```bash
+brew install cmake sdl3        # macOS; on Linux install CMake, SDL 3 and libcurl
+cmake -S cpp -B cpp/build
+cmake --build cpp/build --parallel
+python main.py --desktop
+```
+
+Click the speaker in the playback bar or press **M** to enable sound. The replay blends recorded engines at different revs and mixes in the safety car, wind, rain, crowds and helicopter according to the camera view. See [recording credits](./THIRD_PARTY.md#sound-recordings).
+
+**Cinematic** is on by default in the 3D display controls. It adds tyre spray in wet conditions, dust during hard braking on dry tracks, sunlit haze, motion blur, and color grading that adapts to the weather and time of day.
+
 **DEFAULT GUI MENU:** To use the new GUI menu system, you can simply run:
 ```bash
 python main.py
